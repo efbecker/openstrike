@@ -18,23 +18,35 @@ Próximas etapas: análise por IA com o Claude, DNS e e-mail, portas, auditoria 
 ## Instalar no Debian 13
 
 ```sh
-sudo apt install git
-git clone https://github.com/efbecker/openstrike.git
-cd openstrike
-sudo ./deploy/install.sh --domain openstrike.suaempresa.com.br --admin-email voce@suaempresa.com.br
+sudo apt install -y curl
+curl -fsSL https://raw.githubusercontent.com/efbecker/openstrike/main/deploy/get.sh |
+  sudo bash -s -- --domain openstrike.suaempresa.com.br --admin-email voce@suaempresa.com.br
 ```
 
 O instalador configura Apache, PostgreSQL, os serviços e a interface, e pede a senha do primeiro administrador. Sem `--cert` e `--key`, ele cria um certificado autoassinado, que serve só para o primeiro acesso.
 
 | Tarefa | Comando |
 | --- | --- |
-| Atualizar | `git pull && sudo ./deploy/install.sh` |
-| Trocar o certificado | `sudo ./deploy/install.sh --domain DOMINIO --cert /caminho/fullchain.pem --key /caminho/privkey.pem` |
+| Atualizar | `curl -fsSL https://raw.githubusercontent.com/efbecker/openstrike/main/deploy/get.sh \| sudo bash` |
+| Trocar o certificado | `curl -fsSL https://raw.githubusercontent.com/efbecker/openstrike/main/deploy/get.sh \| sudo bash -s -- --domain DOMINIO --cert /caminho/fullchain.pem --key /caminho/privkey.pem` |
 | Criar administrador ou redefinir a senha | `sudo openstrike-admin create-admin --email EMAIL` |
 | Ver logs | `journalctl -u openstrike -u openstrike-worker -f` |
 | Backup do banco | `sudo -u postgres pg_dump -Fc openstrike > openstrike.dump` |
 
 A configuração fica em `/etc/openstrike/openstrike.env`. Se a empresa tem uma CA interna, informe o arquivo em `OPENSTRIKE_EXTRA_CA_FILE`.
+
+### Repositório privado
+
+O `curl` precisa de um token do GitHub com permissão de leitura (*Contents: Read-only*) neste repositório:
+
+```sh
+read -rsp 'Token: ' OPENSTRIKE_GITHUB_TOKEN && export OPENSTRIKE_GITHUB_TOKEN
+printf 'header = "Authorization: Bearer %s"' "$OPENSTRIKE_GITHUB_TOKEN" |
+  curl -fsSL --config - https://raw.githubusercontent.com/efbecker/openstrike/main/deploy/get.sh -o get.sh
+sudo --preserve-env=OPENSTRIKE_GITHUB_TOKEN bash get.sh --domain DOMINIO --admin-email EMAIL
+```
+
+Para instalar a partir de uma cópia local do código, use `sudo ./deploy/install.sh` com as mesmas opções.
 
 ## Primeiro uso
 
