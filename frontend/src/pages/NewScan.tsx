@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { api, type Profile, type Scan, type Target } from '../api'
 import { Button, ButtonLink, Check, Empty, ErrorText, Loading, PageTitle, Panel, Select } from '../components/ui'
 import { profileLabel } from '../labels'
@@ -26,9 +26,12 @@ export function NewScan() {
   const [targetId, setTargetId] = useState(params.get('alvo') ?? '')
   const [profile, setProfile] = useState<Profile>('quick')
   const [confirmed, setConfirmed] = useState(false)
+  const [useAi, setUseAi] = useState(true)
+  const ai = useQuery({ queryKey: ['ai'], queryFn: () => api<{ available: boolean }>('/ai') })
+  const available = ai.data?.available ?? false
   const targets = useQuery({ queryKey: ['targets'], queryFn: () => api<Target[]>('/targets') })
   const start = useMutation({
-    mutationFn: () => api<Scan>('/scans', 'POST', { target_id: targetId, profile, authorization_confirmed: confirmed }),
+    mutationFn: () => api<Scan>('/scans', 'POST', { target_id: targetId, profile, authorization_confirmed: confirmed, use_ai: available && useAi }),
     onSuccess: (scan) => navigate(`/verificacoes/${scan.id}`),
   })
   if (targets.error) return <ErrorText error={targets.error} />
@@ -84,6 +87,21 @@ export function NewScan() {
               ))}
             </div>
           </fieldset>
+          {available ? (
+            <Check checked={useAi} onChange={(e) => setUseAi(e.target.checked)}>
+              <strong>Analisar com o Claude no final.</strong> Os achados e as evidências são enviados para a API da Anthropic. Senhas e tokens reconhecidos são mascarados antes.
+            </Check>
+          ) : (
+            user.role === 'admin' &&
+            ai.data && (
+              <p className="text-sm text-soft">
+                A análise por IA está desligada.{' '}
+                <Link to="/configuracoes" className="font-semibold text-brand">
+                  Ligar em Configurações
+                </Link>
+              </p>
+            )
+          )}
           <Check required checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)}>
             Confirmo que a verificação de <strong>{target?.address ?? 'este alvo'}</strong> está autorizada. Esta confirmação fica registrada em meu nome.
           </Check>

@@ -3,11 +3,13 @@ import { CircleAlert, CircleCheck, CircleMinus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { api, type Report, type Scan, type ScanModule, type Severity } from '../api'
+import { AnalysisPanel } from '../components/AnalysisPanel'
 import { FindingCard } from '../components/FindingCard'
 import { Button, ButtonLink, Empty, ErrorText, Loading, PageTitle, Panel, Score, SeverityBadge } from '../components/ui'
 import { formatDate, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel } from '../labels'
 import { useUser } from '../session'
 
+const isAnalyzing = (report: Report) => report.analysis?.status === 'queued' || report.analysis?.status === 'running'
 const isActive = (scan: Scan) => scan.status === 'queued' || scan.status === 'running'
 
 export function ReportPage() {
@@ -16,7 +18,7 @@ export function ReportPage() {
     queryKey: ['scan', id],
     queryFn: () => api<Report>(`/scans/${id}`),
     // Reserva para quando um proxy no caminho segura o progresso ao vivo.
-    refetchInterval: (query) => (query.state.data && isActive(query.state.data) ? 5_000 : false),
+    refetchInterval: ({ state: { data } }) => (!data ? false : isActive(data) ? 5_000 : isAnalyzing(data) ? 3_000 : false),
   })
   if (error && !report) return <ErrorText error={error} />
   if (!report) return <Loading />
@@ -103,6 +105,8 @@ function LiveProgress({ report }: { report: Report }) {
 
 function Results({ report }: { report: Report }) {
   const [filter, setFilter] = useState<Severity | null>(null)
+  // Um objeto novo a cada clique, para o mesmo achado poder ser aberto de novo.
+  const [shown, setShown] = useState<{ id: string } | null>(null)
   const groups = SEVERITIES.map((severity) => ({ severity, items: report.findings.filter((f) => f.severity === severity) }))
   const incomplete = report.modules.some((m) => m.status === 'partial' || m.status === 'failed')
   const change = report.score !== null && report.previous_score !== null ? report.score - report.previous_score : null
@@ -132,6 +136,13 @@ function Results({ report }: { report: Report }) {
         </Panel>
       </aside>
       <div className="min-w-0">
+        <AnalysisPanel
+          report={report}
+          onShow={(id) => {
+            setFilter(null)
+            setShown({ id })
+          }}
+        />
         {report.findings.length === 0 ? (
           <Panel>
             <Empty title="Nenhum problema encontrado">
@@ -164,7 +175,7 @@ function Results({ report }: { report: Report }) {
                       </h2>
                       <div className="space-y-3">
                         {items.map((f) => (
-                          <FindingCard key={f.occurrence_id} finding={f} scanId={report.id} startOpen={f.occurrence_id === report.findings[0]?.occurrence_id} />
+                          <FindingCard key={f.occurrence_id} finding={f} review={report.analysis?.result?.findings[f.occurrence_id]} shown={shown?.id === f.occurrence_id ? shown : null} scanId={report.id} startOpen={f.occurrence_id === report.findings[0]?.occurrence_id} />
                         ))}
                       </div>
                     </section>

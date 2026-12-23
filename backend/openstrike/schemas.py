@@ -148,6 +148,7 @@ class ScanCreateIn(In):
     target_id: UUID
     profile: Literal["quick", "web_full"]
     authorization_confirmed: Literal[True]
+    use_ai: bool = False
 
 
 class ScanOut(Out):
@@ -211,7 +212,51 @@ class FindingOut(BaseModel):
     feedback_counts: dict[str, int]
 
 
+class SnippetOut(BaseModel):
+    label: str
+    code: str
+
+
+class FindingReviewOut(BaseModel):
+    assessment: Literal["confirmed", "needs_review", "likely_false_positive"]
+    assessment_reason: str
+    diagnosis: str
+    steps: list[str]
+    snippets: list[SnippetOut]
+
+
+class PriorityOut(BaseModel):
+    action: str
+    reason: str
+    occurrence_ids: list[UUID]
+
+
+class RiskChainOut(BaseModel):
+    title: str
+    explanation: str
+    occurrence_ids: list[UUID]
+
+
+class AnalysisResult(BaseModel):
+    summary: str
+    priorities: list[PriorityOut]
+    risk_chains: list[RiskChainOut]
+    findings: dict[UUID, FindingReviewOut]
+
+
+class AnalysisOut(Out):
+    status: Literal["queued", "running", "completed", "failed"]
+    error: str | None
+    model: str | None
+    result: AnalysisResult | None
+    input_tokens: int | None
+    output_tokens: int | None
+    finished_at: datetime | None
+
+
 class ReportOut(ScanOut):
+    analysis: AnalysisOut | None
+    ai_available: bool
     modules: list[ModuleOut]
     findings: list[FindingOut]
     previous_score: int | None
@@ -234,6 +279,42 @@ class FindingEventOut(Out):
 class FeedbackIn(In):
     verdict: Verdict
     comment: Note = ""
+
+
+ApiKey = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9_-]{20,300}$")]
+ModelId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9._-]{1,120}$")]
+
+
+class AiTestIn(In):
+    api_key: ApiKey | None = None
+    model: ModelId | None = None
+
+
+class AiSettingsIn(In):
+    api_key: ApiKey | None = None
+    model: ModelId
+    is_active: bool = True
+
+
+class AiModel(BaseModel):
+    id: str
+    name: str
+
+
+class AiConnectionOut(BaseModel):
+    models: list[AiModel]
+    model: str
+
+
+class AiSettingsOut(Out):
+    key_last4: str
+    model: str
+    is_active: bool
+    updated_at: datetime
+
+
+class AiStatusOut(BaseModel):
+    available: bool
 
 
 class DashboardOut(BaseModel):

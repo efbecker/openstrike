@@ -83,7 +83,40 @@ export interface Finding {
   my_feedback: Feedback | null
   feedback_counts: Partial<Record<Verdict, number>>
 }
+export interface FindingReview {
+  assessment: 'confirmed' | 'needs_review' | 'likely_false_positive'
+  assessment_reason: string
+  diagnosis: string
+  steps: string[]
+  snippets: { label: string; code: string }[]
+}
+export interface Analysis {
+  status: 'queued' | 'running' | 'completed' | 'failed'
+  error: string | null
+  model: string | null
+  result: {
+    summary: string
+    priorities: { action: string; reason: string; occurrence_ids: string[] }[]
+    risk_chains: { title: string; explanation: string; occurrence_ids: string[] }[]
+    findings: Record<string, FindingReview>
+  } | null
+  input_tokens: number | null
+  output_tokens: number | null
+  finished_at: string | null
+}
+export interface AiSettings {
+  key_last4: string
+  model: string
+  is_active: boolean
+  updated_at: string
+}
+export interface AiConnection {
+  models: { id: string; name: string }[]
+  model: string
+}
 export interface Report extends Scan {
+  analysis: Analysis | null
+  ai_available: boolean
   modules: ScanModule[]
   findings: Finding[]
   previous_score: number | null

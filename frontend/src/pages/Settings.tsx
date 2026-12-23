@@ -4,12 +4,14 @@ import { api, type Network, type Role, type User } from '../api'
 import { Button, ErrorText, Field, Loading, PageTitle, Panel, Select, Success } from '../components/ui'
 import { formatDate, roleLabel } from '../labels'
 import { useUser } from '../session'
+import { AiPanel } from './AiSettings'
 
 export function Settings() {
   return (
     <>
       <PageTitle title="Configurações" />
       <div className="space-y-6">
+        <AiPanel />
         <Networks />
         <Users />
       </div>

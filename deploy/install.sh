@@ -72,6 +72,11 @@ install -d -m 0750 -g openstrike "$CONFIG"
 if [[ ! -f $CONFIG/openstrike.env ]]; then
     install -m 0640 -g openstrike "$SOURCE/deploy/openstrike.env.example" "$CONFIG/openstrike.env"
 fi
+# Protege as chaves de API salvas no banco. Nunca é trocada, porque sem ela o que já foi salvo não abre mais.
+if ! grep -q '^OPENSTRIKE_ENCRYPTION_KEY=' "$CONFIG/openstrike.env"; then
+    printf '\n# Criptografa as chaves de API guardadas no banco. Guarde uma cópia fora do servidor e não troque.\nOPENSTRIKE_ENCRYPTION_KEY="%s"\n' \
+        "$(openssl rand -base64 32 | tr '+/' '-_')" >>"$CONFIG/openstrike.env"
+fi
 
 step "Preparando o banco de dados"
 # O acesso é pelo socket local, com o usuário do sistema (peer). Não existe senha de banco para vazar.

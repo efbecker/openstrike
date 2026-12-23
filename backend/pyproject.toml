@@ -15,6 +15,7 @@ dependencies = [
     "httpx>=0.29,<0.30",
     "idna>=3.7",
     "cryptography>=46",
+    "anthropic>=1,<2",
     "sslyze>=7.0.1,<8",
 ]
 

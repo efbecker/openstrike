@@ -1,16 +1,32 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronDown, Copy } from 'lucide-react'
-import { type FormEvent, useId, useState } from 'react'
-import { api, type Feedback, type Finding, type FindingEvent, type FindingStatus, type Verdict } from '../api'
-import { formatDate, statusLabel, verdictLabel } from '../labels'
+import { ChevronDown, Sparkles } from 'lucide-react'
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { api, type FindingReview, type Feedback, type Finding, type FindingEvent, type FindingStatus, type Verdict } from '../api'
+import { assessmentLabel, formatDate, statusLabel, verdictLabel } from '../labels'
+import { CodeTabs } from './CodeTabs'
 import { Button, ErrorText, Field } from './ui'
 
-export function FindingCard({ finding, scanId, startOpen }: { finding: Finding; scanId: string; startOpen: boolean }) {
+interface Props {
+  finding: Finding
+  review?: FindingReview
+  /** Muda quando alguém clica neste achado na análise: abre o cartão e rola até ele. */
+  shown: object | null
+  scanId: string
+  startOpen: boolean
+}
+
+export function FindingCard({ finding, review, shown, scanId, startOpen }: Props) {
   const [open, setOpen] = useState(startOpen)
+  const card = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!shown) return
+    setOpen(true)
+    card.current?.scrollIntoView({ block: 'start' })
+  }, [shown])
   const panel = useId()
   const done = finding.status === 'resolved' || finding.status === 'accepted'
   return (
-    <article className="rounded-xl border border-line bg-white">
+    <article ref={card} className="scroll-mt-6 rounded-xl border border-line bg-white">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
         <h3 className="min-w-0 flex-1 basis-60">
           <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2.5 py-1 text-left">
@@ -42,8 +58,9 @@ export function FindingCard({ finding, scanId, startOpen }: { finding: Finding; 
           </Block>
           <Block title="Como corrigir">
             <p>{finding.recommendation}</p>
-            {finding.fixes.length > 0 && <Fixes fixes={finding.fixes} />}
+            {finding.fixes.length > 0 && <CodeTabs items={finding.fixes} />}
           </Block>
+          {review && <Review review={review} />}
           <FeedbackBar finding={finding} scanId={scanId} />
           <History findingId={finding.id} firstSeen={finding.first_seen_at} />
         </div>
@@ -61,36 +78,28 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
-function Fixes({ fixes }: { fixes: Finding['fixes'] }) {
-  const [selected, setSelected] = useState(0)
-  const [copied, setCopied] = useState<'ok' | 'failed' | null>(null)
-  const fix = fixes[selected] ?? fixes[0]!
-  async function copy() {
-    const result = await navigator.clipboard.writeText(fix.code).then(() => 'ok' as const, () => 'failed' as const)
-    setCopied(result)
-    setTimeout(() => setCopied(null), 2_000)
-  }
+const assessmentTone = { confirmed: 'text-ink', needs_review: 'text-medium', likely_false_positive: 'text-medium' }
+
+function Review({ review }: { review: FindingReview }) {
   return (
-    <div className="mt-3 overflow-hidden rounded-lg border border-line">
-      <div className="flex flex-wrap items-center gap-1 border-b border-line bg-page px-2 py-1.5">
-        {fixes.map((f, index) => (
-          <button
-            key={f.label}
-            type="button"
-            aria-pressed={index === selected}
-            onClick={() => setSelected(index)}
-            className={`rounded-md px-2.5 py-1.5 text-sm font-semibold ${index === selected ? 'bg-white text-ink shadow-xs' : 'text-soft hover:text-ink'}`}
-          >
-            {f.label}
-          </button>
-        ))}
-        <button type="button" onClick={copy} className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold text-brand hover:bg-white">
-          {copied === 'ok' ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-          <span aria-live="polite">{copied === 'ok' ? 'Copiado' : copied === 'failed' ? 'Selecione e copie' : 'Copiar'}</span>
-        </button>
-      </div>
-      <pre className="overflow-x-auto p-3.5 font-mono text-[0.8125rem] leading-relaxed">{fix.code}</pre>
-    </div>
+    <section className="space-y-3 rounded-lg border border-brand/25 bg-brand-tint/50 p-4">
+      <h4 className="flex items-center gap-2 font-bold text-brand-dark">
+        <Sparkles className="size-4" aria-hidden />
+        Análise do Claude
+      </h4>
+      <p className="max-w-[70ch] leading-relaxed">
+        <strong className={assessmentTone[review.assessment]}>{assessmentLabel[review.assessment]}.</strong> {review.assessment_reason}
+      </p>
+      <p className="max-w-[70ch] leading-relaxed whitespace-pre-line">{review.diagnosis}</p>
+      {review.steps.length > 0 && (
+        <ol className="max-w-[70ch] list-decimal space-y-1.5 pl-5 leading-relaxed">
+          {review.steps.map((step, index) => (
+            <li key={index}>{step}</li>
+          ))}
+        </ol>
+      )}
+      {review.snippets.length > 0 && <CodeTabs items={review.snippets} />}
+    </section>
   )
 }
 
@@ -165,7 +174,7 @@ function FeedbackBar({ finding, scanId }: { finding: Finding; scanId: string }) 
   return (
     <section className="rounded-lg bg-page p-4">
       <h4 className="font-bold">Esta análise ajudou?</h4>
-      <p className="mb-3 text-sm text-soft">A avaliação da equipe fica guardada e vai servir de exemplo para a análise por IA.</p>
+      <p className="mb-3 text-sm text-soft">A avaliação da equipe fica guardada e serve de exemplo para as próximas análises do Claude.</p>
       <div className="flex flex-wrap gap-2">
         {(Object.keys(verdictLabel) as Verdict[]).map((verdict) => {
           const active = mine?.verdict === verdict

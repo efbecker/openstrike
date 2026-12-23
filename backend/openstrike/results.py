@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .catalog import CATALOG
-from .models import Finding, FindingEvent, FindingOccurrence, Scan, ScanModule
+from .models import AiAnalysis, Finding, FindingEvent, FindingOccurrence, Scan, ScanModule
 from .scanners.base import SEVERITY_ORDER, Detected, ModuleResult
 from .scoring import score
 
@@ -103,6 +103,8 @@ async def save_results(db: AsyncSession, scan: Scan, modules: list[ModuleResult]
     scan.progress = 100
     scan.current_step = "Concluído"
     scan.finished_at = now
+    if scan.ai_requested and detected:
+        db.add(AiAnalysis(scan_id=scan.id))
 
 
 def _reopen_if_needed(db: AsyncSession, finding: Finding, found: Detected) -> None:

@@ -13,10 +13,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
+from ..analysis import active_provider
 from ..config import get_settings
 from ..db import session_factory
-from ..models import SEVERITIES, Finding, FindingFeedback, FindingOccurrence, Scan, Target
+from ..models import SEVERITIES, AiAnalysis, Finding, FindingFeedback, FindingOccurrence, Scan, Target
 from ..schemas import (
+    AnalysisOut,
     DashboardOut,
     FeedbackOut,
     FindingOut,
@@ -60,14 +62,17 @@ async def create_scan(data: ScanCreateIn, request: Request, user: CurrentUser, d
     )
     if (recent or 0) >= get_settings().max_scans_per_user_hour:
         raise HTTPException(429, "Você atingiu o limite de verificações por hora. Tente mais tarde.")
+    if data.use_ai and await active_provider(db) is None:
+        raise HTTPException(409, "A análise por IA foi desligada. Desmarque a opção e inicie de novo.")
     scan = Scan(
         target_id=target.id,
         profile=data.profile,
         requested_by_id=user.id,
         authorization_confirmed_at=datetime.now(UTC),
+        ai_requested=data.use_ai,
     )
     db.add(scan)
-    audit(db, request, "scan.requested", user=user, subject=target.address, profile=data.profile)
+    audit(db, request, "scan.requested", user=user, subject=target.address, profile=data.profile, ai=data.use_ai)
     try:
         await db.commit()
     except IntegrityError as exc:
@@ -113,6 +118,8 @@ async def get_report(scan_id: UUID, user: CurrentUser, db: Db) -> ReportOut:
         .limit(1)
     )
 
+    analysis = await db.get(AiAnalysis, scan.id)
+
     def to_finding(o: FindingOccurrence) -> FindingOut:
         mine = next((f for f in feedback[o.id] if f.user_id == user.id), None)
         return FindingOut(
@@ -136,6 +143,8 @@ async def get_report(scan_id: UUID, user: CurrentUser, db: Db) -> ReportOut:
 
     return ReportOut(
         **ScanOut.model_validate(scan).model_dump(),
+        analysis=AnalysisOut.model_validate(analysis) if analysis else None,
+        ai_available=await active_provider(db) is not None,
         modules=[ModuleOut.model_validate(m) for m in scan.modules],
         findings=[to_finding(o) for o in occurrences],
         previous_score=previous.score if previous and previous.profile == scan.profile else None,

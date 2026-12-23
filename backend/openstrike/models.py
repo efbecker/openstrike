@@ -31,6 +31,7 @@ SCAN_STATUSES = ("queued", "running", "completed", "failed", "cancelled")
 MODULE_STATUSES = ("completed", "partial", "failed", "skipped")
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 FINDING_STATUSES = ("open", "in_progress", "resolved", "accepted")
+ANALYSIS_STATUSES = ("queued", "running", "completed", "failed")
 VERDICTS = ("useful", "false_positive", "wrong_fix")
 
 
@@ -153,6 +154,7 @@ class Scan(Base):
     requested_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     authorization_confirmed_at: Mapped[datetime]
     cancel_requested: Mapped[bool] = mapped_column(server_default=text("false"), default=False)
+    ai_requested: Mapped[bool] = mapped_column(server_default=text("false"), default=False)
     queued_at: Mapped[datetime] = _now()
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
@@ -250,6 +252,42 @@ class FindingFeedback(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
     user: Mapped[User] = relationship()
+
+
+class AiProvider(Base):
+    """Provedor de IA configurado. A chave de API é gravada só criptografada (ver vault.py)."""
+
+    __tablename__ = "ai_providers"
+
+    provider: Mapped[str] = mapped_column(String(20), primary_key=True)
+    api_key_encrypted: Mapped[str] = mapped_column(Text)
+    key_last4: Mapped[str] = mapped_column(String(4))
+    model: Mapped[str] = mapped_column(String(120))
+    is_active: Mapped[bool] = mapped_column(server_default=text("true"), default=True)
+    updated_at: Mapped[datetime] = _now()
+
+
+class AiAnalysis(Base):
+    """Análise da IA sobre um scan, separada da evidência. Também é a fila das análises."""
+
+    __tablename__ = "ai_analyses"
+    __table_args__ = (
+        _one_of("status", ANALYSIS_STATUSES),
+        Index("ix_ai_analyses_status_queued_at", "status", "queued_at"),
+    )
+
+    scan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scans.id", ondelete="CASCADE"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    attempts: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(String(120))
+    result: Mapped[dict | None] = mapped_column(JSONB)
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    queued_at: Mapped[datetime] = _now()
+    # Também identifica a execução atual, como `attempts` faz nos scans.
+    started_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
 
 
 class AuditLog(Base):

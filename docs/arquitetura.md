@@ -2,7 +2,8 @@
 
 ```
 Navegador ── HTTPS ──> Apache ──┬── arquivos estáticos (React)
-                                └── /api ──> FastAPI ──> PostgreSQL <── worker ──> alvo autorizado
+                                └── /api ──> FastAPI ──> PostgreSQL <── worker ──┬──> alvo autorizado
+                                                                                 └──> API do Claude (opcional)
 ```
 
 A API nunca acessa um alvo durante um scan. Ela grava o pedido no banco e o worker, um processo separado, executa. Reiniciar a API não interrompe verificações.
@@ -15,6 +16,10 @@ backend/
     api/            rotas HTTP e controle de acesso
     scanners/       http.py, tls.py e o cliente HTTP protegido
     catalog.py      textos de cada checagem: por que importa e como corrigir
+    ai.py           conversa com a API do Claude: instruções, formato da resposta e erros
+    analysis.py     fila das análises e montagem do que é enviado
+    vault.py        criptografia da chave de API
+    redact.py       mascara credenciais antes do envio
     netguard.py     proteção anti-SSRF
     scope.py        leitura do endereço e regra de escopo
     results.py      gravação do resultado e ciclo de vida dos achados
@@ -37,9 +42,9 @@ deploy/             instalador, Apache e systemd
 | `findings` | Identidade de um problema em um alvo e seu status. Vale entre verificações. |
 | `finding_occurrences` | O problema como foi visto em um scan, com evidência e textos daquele momento. |
 | `finding_events`, `finding_feedback` | Histórico de status e avaliações da equipe. |
+| `ai_providers` | Modelo escolhido e chave de API criptografada. |
+| `ai_analyses` | Análise da IA de cada scan, com estado, modelo e tokens usados. |
 | `audit_logs` | Quem fez o quê, quando e de qual IP. |
-
-As tabelas de provedores e de análise de IA entram com a integração do Claude. A análise ficará separada da evidência.
 
 ## Decisões
 
@@ -56,6 +61,16 @@ As tabelas de provedores e de análise de IA entram com a integração do Claude
 **Score.** Começa em 100 e desconta por severidade, com um teto por grupo. Um problema crítico limita o score a 39 e um alto, a 69. Aceitar um risco não muda o score, porque o problema continua lá. A IA nunca participa do cálculo.
 
 **Segredos do alvo.** Valores de cookies e o conteúdo de arquivos expostos não são guardados.
+
+**A IA vem depois e fica à parte.** O scan termina e o relatório já aparece. A análise entra em outra fila, no mesmo worker, e é gravada em `ai_analyses`, sem tocar em achados, severidade, status ou score. Se o Claude falhar, o relatório continua completo e a análise pode ser pedida de novo.
+
+**Resposta da IA validada.** O Claude responde em um formato fixo, conferido com Pydantic. Referências a achados que não existem são descartadas. O texto coletado do alvo é tratado como dado, e a tela mostra tudo como texto simples.
+
+**O que sai do servidor.** Endereço e etiquetas do alvo, dados dos módulos, achados com evidência, observações e avaliações da equipe. Nomes, e-mails e a justificativa da autorização não são enviados. Credenciais reconhecidas são mascaradas, mas essa máscara não é uma garantia.
+
+**Chave de API.** Fica criptografada com Fernet. A chave que a abre está em `/etc/openstrike/openstrike.env`, fora do banco. A API devolve só os 4 últimos caracteres.
+
+**A IA aprende pelo contexto.** Cada análise leva até 3 avaliações recentes da equipe por tipo de achado. Não há treinamento de modelo.
 
 **TLS com sslyze.** O OpenSSL do Debian não fala mais protocolos antigos, então não serve para testá-los. O sslyze roda como processo separado, com argumentos em lista e tempo limite. Ele usa a licença AGPL-3.0: avalie isso antes de distribuir o OpenStrike ou oferecê-lo como serviço a terceiros.
 

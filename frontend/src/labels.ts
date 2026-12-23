@@ -1,4 +1,4 @@
-import type { FindingStatus, Profile, ScanModule, ScanStatus, Severity, Verdict } from './api'
+import type { FindingReview, FindingStatus, Profile, ScanModule, ScanStatus, Severity, Verdict } from './api'
 
 export const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low', 'info']
 
@@ -19,6 +19,11 @@ export const verdictLabel: Record<Verdict, string> = {
   useful: 'Útil',
   false_positive: 'Falso positivo',
   wrong_fix: 'Correção errada',
+}
+export const assessmentLabel: Record<FindingReview['assessment'], string> = {
+  confirmed: 'Confirmado',
+  needs_review: 'Precisa de conferência',
+  likely_false_positive: 'Provável falso positivo',
 }
 export const scanStatusLabel: Record<ScanStatus, string> = {
   queued: 'Na fila',
@@ -50,6 +55,9 @@ const actions: Record<string, string> = {
   'target.updated': 'Alterou alvo',
   'scan.requested': 'Iniciou verificação',
   'scan.cancelled': 'Cancelou verificação',
+  'ai.updated': 'Configurou a IA',
+  'ai.removed': 'Removeu a chave da IA',
+  'ai.requested': 'Pediu análise por IA',
   'finding.status': 'Mudou status de achado',
 }
 export const actionLabel = (action: string) => actions[action] ?? action

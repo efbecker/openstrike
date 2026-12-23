@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from . import __version__
-from .api import admin, auth, findings, scans, targets
+from .api import admin, ai, auth, findings, scans, targets
 from .api.deps import Db, require_csrf_header
 from .db import engine
 
@@ -23,6 +23,8 @@ _FIELDS = {
     "tags": "Etiquetas",
     "note": "Observação",
     "comment": "Comentário",
+    "api_key": "Chave de API",
+    "model": "Modelo",
 }
 
 
@@ -69,7 +71,7 @@ async def _no_store(request: Request, call_next: Callable[[Request], Awaitable[R
     return response
 
 
-for module in (auth, admin, targets, scans, findings):
+for module in (auth, admin, targets, scans, findings, ai):
     app.include_router(module.router, prefix="/api")
 
 

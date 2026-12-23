@@ -19,15 +19,15 @@ from .test_api import add_target
 pytestmark = pytest.mark.usefixtures("loopback_allowed")
 
 
-async def request_scan(client: httpx.AsyncClient, target_id: str, profile: str = "quick") -> str:
-    body = {"target_id": target_id, "profile": profile, "authorization_confirmed": True}
+async def request_scan(client: httpx.AsyncClient, target_id: str, **extra: object) -> str:
+    body = {"target_id": target_id, "profile": "quick", "authorization_confirmed": True, **extra}
     response = await client.post("/scans", json=body)
     assert response.status_code == 201, response.text
     return response.json()["id"]
 
 
-async def run(client: httpx.AsyncClient, target_id: str) -> dict:
-    scan_id = await request_scan(client, target_id)
+async def run(client: httpx.AsyncClient, target_id: str, **extra: object) -> dict:
+    scan_id = await request_scan(client, target_id, **extra)
     claimed = await worker.claim()
     assert claimed
     await worker.run_scan(*claimed)

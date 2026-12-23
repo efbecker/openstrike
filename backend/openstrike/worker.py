@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import joinedload
 
+from . import analysis
 from .config import get_settings
 from .db import engine, session_factory
 from .models import AllowedNetwork, Scan, UserSession
@@ -202,6 +203,7 @@ async def _maintenance() -> None:
     while True:
         try:
             await recover_stale()
+            await analysis.recover_stale()
             async with session_factory()() as db, db.begin():
                 await db.execute(UserSession.__table__.delete().where(UserSession.expires_at < func.now()))
         except Exception:
@@ -212,7 +214,8 @@ async def _maintenance() -> None:
 async def run_forever(stop: asyncio.Event) -> None:
     limit = get_settings().worker_concurrency
     running: set[asyncio.Task[None]] = set()
-    maintenance = asyncio.create_task(_maintenance())
+    background = [asyncio.create_task(_maintenance())]
+    background += [asyncio.create_task(analysis.consume()) for _ in range(analysis.CONSUMERS)]
     log.info("Worker pronto, até %s scans ao mesmo tempo", limit)
     try:
         while not stop.is_set():
@@ -231,9 +234,9 @@ async def run_forever(stop: asyncio.Event) -> None:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), POLL_SECONDS)
     finally:
-        for task in (*running, maintenance):
+        for task in (*running, *background):
             task.cancel()
-        await asyncio.gather(*running, maintenance, return_exceptions=True)
+        await asyncio.gather(*running, *background, return_exceptions=True)
         await engine().dispose()
 
 

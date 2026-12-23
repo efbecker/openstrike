@@ -11,9 +11,10 @@ Auditoria defensiva de segurança para sites e servidores autorizados. O OpenStr
 - Verificação de **Web e HTTP**: cabeçalhos, cookies, CORS, métodos, HTTPS e arquivos expostos.
 - Verificação de **TLS**: protocolos, cifras, certificado e falhas conhecidas, como Heartbleed e ROBOT.
 - Progresso ao vivo, score de 0 a 100 e relatório com status de correção.
-- Avaliação da equipe em cada achado: útil, falso positivo ou correção errada.
+- **Análise pelo Claude**, opcional: resumo executivo, prioridades, riscos combinados e correção para cada achado, separados da evidência.
+- Avaliação da equipe em cada achado: útil, falso positivo ou correção errada. Ela serve de exemplo para as próximas análises.
 
-Próximas etapas: análise por IA com o Claude, DNS e e-mail, portas, auditoria de arquivos de configuração, outros provedores de IA e exportação.
+Próximas etapas: DNS e e-mail, portas, auditoria de arquivos de configuração, outros provedores de IA e exportação.
 
 ## Instalar no Debian 13
 
@@ -33,7 +34,7 @@ O instalador configura Apache, PostgreSQL, os serviços e a interface, e pede a 
 | Ver logs | `journalctl -u openstrike -u openstrike-worker -f` |
 | Backup do banco | `sudo -u postgres pg_dump -Fc openstrike > openstrike.dump` |
 
-A configuração fica em `/etc/openstrike/openstrike.env`. Se a empresa tem uma CA interna, informe o arquivo em `OPENSTRIKE_EXTRA_CA_FILE`.
+A configuração fica em `/etc/openstrike/openstrike.env`. O instalador cria ali a `OPENSTRIKE_ENCRYPTION_KEY`, que protege a chave de API salva no banco. Guarde uma cópia junto com o backup: sem ela, basta cadastrar a chave de API de novo. Se a empresa tem uma CA interna, informe o arquivo em `OPENSTRIKE_EXTRA_CA_FILE`.
 
 ### Repositório privado
 
@@ -54,6 +55,14 @@ Para instalar a partir de uma cópia local do código, use `sudo ./deploy/instal
 2. Em **Alvos**, autorize o endereço.
 3. Em **Verificações**, clique em **Nova verificação**.
 
+## Ligar o Claude
+
+1. Crie uma chave de API no [Claude Console](https://platform.claude.com/settings/keys). O uso é cobrado por lá, separado da assinatura do Claude.
+2. Em **Configurações**, na parte **Análise por IA**, cole a chave, clique em **Testar conexão**, escolha o modelo e salve.
+3. Em **Nova verificação**, deixe marcada a opção de analisar com o Claude. Em relatórios antigos, use **Analisar com o Claude**.
+
+O servidor precisa de saída HTTPS para `api.anthropic.com`. São enviados os achados, as evidências, o endereço do alvo e as avaliações da equipe. Senhas e tokens reconhecidos são mascarados antes. A IA não altera severidade, status nem score.
+
 ## Desenvolver
 
 No Debian 13, tudo vem dos pacotes do sistema:
@@ -68,6 +77,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.lock && pip install -e '.[dev]'
 export OPENSTRIKE_DATABASE_URL="postgresql+asyncpg:///openstrike?host=/var/run/postgresql"
 export OPENSTRIKE_COOKIE_SECURE=false
+export OPENSTRIKE_ENCRYPTION_KEY="$(openssl rand -base64 32 | tr '+/' '-_')"  # use a mesma nos dois terminais
 alembic upgrade head
 openstrike-admin create-admin --email voce@exemplo.com.br
 uvicorn openstrike.main:app --reload    # em um terminal
