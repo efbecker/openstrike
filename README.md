@@ -10,12 +10,13 @@ Auditoria defensiva de segurança para sites e servidores autorizados. O OpenStr
 - Alvos autorizados por um administrador. Redes internas ficam bloqueadas até serem liberadas.
 - Verificação de **Web e HTTP**: cabeçalhos, cookies, CORS, métodos, HTTPS e arquivos expostos.
 - Verificação de **TLS**: protocolos, cifras, certificado e falhas conhecidas, como Heartbleed e ROBOT.
+- Verificação de **portas TCP**, com o `nmap`: o que está aberto, qual serviço responde e o que não deveria estar exposto, como bancos de dados, RDP e SMB. Com a lista de portas esperadas de cada alvo, o relatório avisa quando surge uma porta nova.
 - Progresso ao vivo, score de 0 a 100 e relatório com status de correção.
 - **Relatório para o cliente** em um arquivo HTML único, que abre sem internet e não leva avaliações nem comentários da equipe.
 - **Análise pelo Claude**, opcional: resumo executivo, prioridades, riscos combinados e correção para cada achado, separados da evidência.
 - Avaliação da equipe em cada achado: útil, falso positivo ou correção errada. Ela serve de exemplo para as próximas análises.
 
-Próximas etapas: DNS e e-mail, portas, auditoria de arquivos de configuração e outros provedores de IA.
+Próximas etapas: DNS e e-mail, auditoria de arquivos de configuração e outros provedores de IA.
 
 ## Instalar no Debian 13
 
@@ -56,6 +57,19 @@ Para instalar a partir de uma cópia local do código, use `sudo ./deploy/instal
 2. Em **Alvos**, autorize o endereço.
 3. Em **Verificações**, clique em **Nova verificação**.
 
+## Verificar portas
+
+| Perfil | Portas TCP testadas |
+| --- | --- |
+| Rápido | Nenhuma |
+| Completo | As 1.000 mais comuns, mais as de maior risco, as esperadas e as que já apareceram antes |
+| Infra | Todas as 65.535 |
+
+- **Autorização:** a verificação de portas pode gerar alerta no cliente e reclamação ao provedor da VPS. Tenha a autorização por escrito e confira as regras do provedor.
+- **Portas esperadas:** em **Alvos**, use o botão **Portas**. Um serviço de risco, como um banco de dados, continua no relatório mesmo que a porta esteja na lista. Para manter assim, marque como risco aceito.
+- **CDN ou proxy:** se o domínio passa por Cloudflare ou parecido, as portas são as do proxy. Cadastre o IP do servidor como alvo.
+- **O que não cobre:** UDP e falhas dos serviços encontrados. O resultado vale para quem acessa a partir do servidor do OpenStrike.
+
 ## Ligar o Claude
 
 1. Crie uma chave de API no [Claude Console](https://platform.claude.com/settings/keys). O uso é cobrado por lá, separado da assinatura do Claude.
@@ -69,7 +83,7 @@ O servidor precisa de saída HTTPS para `api.anthropic.com`. São enviados os ac
 No Debian 13, tudo vem dos pacotes do sistema:
 
 ```sh
-sudo apt install -y git nodejs npm postgresql python3-venv
+sudo apt install -y git nmap nodejs npm postgresql python3-venv
 sudo -u postgres createuser --createdb "$USER"
 createdb openstrike && createdb openstrike_test
 

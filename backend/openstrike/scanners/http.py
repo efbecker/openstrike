@@ -77,7 +77,7 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
         main = secure or plain
         if main is None:
             errors = dict.fromkeys(str(e) for e in (secure_error, plain_error) if e)
-            return ModuleResult("http", "failed", list(errors))
+            return ModuleResult("http", "skipped" if ctx.web_optional else "failed", list(errors))
 
         _check_https(ctx, result, plain, plain_error, secure, secure_error)
         await progress(0.25, "Lendo cabeçalhos e cookies")

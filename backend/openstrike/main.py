@@ -17,6 +17,7 @@ _FIELDS = {
     "new_password": "Nova senha",
     "name": "Nome",
     "address": "Endereço",
+    "expected_ports": "Portas esperadas (números de 1 a 65535)",
     "authorization_note": "Autorização",
     "authorization_confirmed": "Confirmação de autorização",
     "description": "Descrição",

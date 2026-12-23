@@ -78,6 +78,7 @@ async def create_target(data: TargetCreateIn, request: Request, admin: AdminUser
         path=address.path,
         include_subdomains=data.include_subdomains,
         tags=list(dict.fromkeys(data.tags)),
+        expected_ports=data.expected_ports,
         authorization_note=data.authorization_note,
         authorized_by_id=admin.id,
     )
@@ -93,7 +94,7 @@ async def create_target(data: TargetCreateIn, request: Request, admin: AdminUser
 @router.patch("/{target_id}")
 async def update_target(target_id: UUID, data: TargetUpdateIn, request: Request, admin: AdminUser, db: Db) -> TargetOut:
     target = await _load(db, target_id)
-    changes = {k: v for k, v in data.model_dump(exclude_unset=True).items() if v is not None}
+    changes = {k: v for k, v in data.model_dump(exclude_unset=True).items() if v is not None or k == "expected_ports"}
     for key, value in changes.items():
         setattr(target, key, value)
     audit(db, request, "target.updated", user=admin, subject=target.address, **changes)

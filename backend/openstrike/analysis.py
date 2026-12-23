@@ -124,7 +124,11 @@ async def build_payload(db: AsyncSession, scan_id: uuid.UUID) -> tuple[dict, dic
 
     refs = {f"F{number}": str(o.id) for number, o in enumerate(occurrences, 1)}
     payload = {
-        "target": {"address": redact(scan.target.address), "tags": scan.target.tags},
+        "target": {
+            "address": redact(scan.target.address),
+            "tags": scan.target.tags,
+            "expected_ports": scan.target.expected_ports,
+        },
         "score": scan.score,
         "modules": [
             {"name": m.module, "status": m.status, "notes": [redact(n) for n in m.notes], "facts": pairs(m.facts)}

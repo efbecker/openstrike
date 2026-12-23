@@ -15,7 +15,12 @@ const profiles: { id: Profile; time: string; text: string }[] = [
   {
     id: 'web_full',
     time: 'Alguns minutos',
-    text: 'Tudo do Rápido, mais backups e configurações expostos, listagem de pastas e falhas conhecidas de TLS, como Heartbleed e ROBOT.',
+    text: 'Tudo do Rápido, mais backups e configurações expostos, listagem de pastas, falhas conhecidas de TLS e as 1.000 portas TCP mais comuns.',
+  },
+  {
+    id: 'infra',
+    time: 'De 5 a 15 minutos',
+    text: 'Tudo do Completo, mas com todas as 65.535 portas TCP. Serve também para servidores sem site.',
   },
 ]
 
@@ -71,7 +76,7 @@ export function NewScan() {
           </div>
           <fieldset>
             <legend className="mb-1.5 text-sm font-semibold">Profundidade</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               {profiles.map((p) => (
                 <label
                   key={p.id}
@@ -101,6 +106,11 @@ export function NewScan() {
                 </Link>
               </p>
             )
+          )}
+          {profile !== 'quick' && (
+            <p className="text-sm text-soft">
+              A verificação de portas pode gerar alertas no firewall do cliente ou no provedor. Avise os responsáveis antes de começar.
+            </p>
           )}
           <Check required checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)}>
             Confirmo que a verificação de <strong>{target?.address ?? 'este alvo'}</strong> está autorizada. Esta confirmação fica registrada em meu nome.

@@ -51,10 +51,19 @@ class ScanContext:
     profile: str
     guard: NetGuard
     extra_ca_file: str | None = None
+    # Nulo: a equipe ainda não disse quais portas são normais neste alvo.
+    expected_ports: frozenset[int] | None = None
+    # Portas que já apareceram em achados deste alvo.
+    known_ports: frozenset[int] = frozenset()
 
     @property
     def full(self) -> bool:
-        return self.profile == "web_full"
+        return self.profile != "quick"
+
+    @property
+    def web_optional(self) -> bool:
+        """No perfil Infra, um servidor sem site é normal, e não uma falha da verificação."""
+        return self.profile == "infra"
 
     def allows(self, host: str) -> bool:
         return in_scope(host, self.host, self.include_subdomains)

@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     MetaData,
     String,
     Text,
@@ -26,7 +27,7 @@ from sqlalchemy.dialects.postgresql import CIDR, INET, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 ROLES = ("admin", "analyst")
-PROFILES = ("quick", "web_full")
+PROFILES = ("quick", "web_full", "infra")
 SCAN_STATUSES = ("queued", "running", "completed", "failed", "cancelled")
 MODULE_STATUSES = ("completed", "partial", "failed", "skipped")
 SEVERITIES = ("critical", "high", "medium", "low", "info")
@@ -114,6 +115,8 @@ class Target(Base):
     path: Mapped[str] = mapped_column(String(300), default="/")
     include_subdomains: Mapped[bool] = mapped_column(default=False)
     tags: Mapped[list[str]] = mapped_column(ARRAY(String(40)), server_default="{}", default=list)
+    # Portas que a equipe considera normais. Nulo enquanto ninguém definiu.
+    expected_ports: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))
     is_active: Mapped[bool] = mapped_column(server_default=text("true"), default=True)
     authorization_note: Mapped[str] = mapped_column(Text)
     authorized_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

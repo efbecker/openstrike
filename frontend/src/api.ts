@@ -2,7 +2,7 @@ export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info'
 export type FindingStatus = 'open' | 'in_progress' | 'resolved' | 'accepted'
 export type Verdict = 'useful' | 'false_positive' | 'wrong_fix'
 export type ScanStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
-export type Profile = 'quick' | 'web_full'
+export type Profile = 'quick' | 'web_full' | 'infra'
 export type Role = 'admin' | 'analyst'
 
 export interface UserRef {
@@ -30,6 +30,7 @@ export interface TargetRef {
 export interface Target extends TargetRef {
   include_subdomains: boolean
   tags: string[]
+  expected_ports: number[] | null
   is_active: boolean
   authorization_note: string
   authorized_by: UserRef | null
@@ -57,7 +58,7 @@ export interface LabelValue {
   value: string
 }
 export interface ScanModule {
-  module: 'http' | 'tls'
+  module: 'http' | 'tls' | 'ports'
   status: 'completed' | 'partial' | 'failed' | 'skipped'
   notes: string[]
   facts: LabelValue[]

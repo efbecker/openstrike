@@ -62,7 +62,7 @@ step "Instalando pacotes do Debian"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -qy --no-install-recommends \
-    apache2 ca-certificates nodejs npm openssl postgresql python3 python3-venv >/dev/null
+    apache2 ca-certificates nmap nodejs npm openssl postgresql python3 python3-venv >/dev/null
 systemctl enable --now postgresql apache2
 
 step "Preparando usuário e pastas"

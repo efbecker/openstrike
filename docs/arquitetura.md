@@ -14,7 +14,7 @@ A API nunca acessa um alvo durante um scan. Ela grava o pedido no banco e o work
 backend/
   openstrike/
     api/            rotas HTTP e controle de acesso
-    scanners/       http.py, tls.py e o cliente HTTP protegido
+    scanners/       http.py, tls.py, ports.py e o cliente HTTP protegido
     catalog.py      textos de cada checagem: por que importa e como corrigir
     ai.py           conversa com a API do Claude: instruções, formato da resposta e erros
     analysis.py     fila das análises e montagem do que é enviado
@@ -37,7 +37,7 @@ deploy/             instalador, Apache e systemd
 | --- | --- |
 | `users`, `user_sessions` | Equipe e sessões. Do token de sessão, só o hash é guardado. |
 | `allowed_networks` | Faixas internas liberadas por um administrador. |
-| `targets` | Alvos autorizados, com quem autorizou e por quê. |
+| `targets` | Alvos autorizados, com quem autorizou, por quê e quais portas são esperadas. |
 | `scans`, `scan_modules` | Pedido, fila, progresso, score e o que cada módulo conseguiu verificar. |
 | `findings` | Identidade de um problema em um alvo e seu status. Vale entre verificações. |
 | `finding_occurrences` | O problema como foi visto em um scan, com evidência e textos daquele momento. |
@@ -66,7 +66,7 @@ deploy/             instalador, Apache e systemd
 
 **Resposta da IA validada.** O Claude responde em um formato fixo, conferido com Pydantic. Referências a achados que não existem são descartadas. O texto coletado do alvo é tratado como dado, e a tela mostra tudo como texto simples.
 
-**O que sai do servidor.** Endereço e etiquetas do alvo, dados dos módulos, achados com evidência, observações e avaliações da equipe. Nomes, e-mails e a justificativa da autorização não são enviados. Credenciais reconhecidas são mascaradas, mas essa máscara não é uma garantia.
+**O que sai do servidor.** Endereço, etiquetas e portas esperadas do alvo, dados dos módulos, achados com evidência, observações e avaliações da equipe. Nomes, e-mails e a justificativa da autorização não são enviados. Credenciais reconhecidas são mascaradas, mas essa máscara não é uma garantia.
 
 **Relatório para o cliente.** O navegador monta o HTML com os mesmos dados da tela (`frontend/src/client-report/`), então não há rota nova na API. O arquivo leva estilo e fonte embutidos, não tem JavaScript e traz uma CSP que bloqueia scripts e rede, porque parte do texto vem do alvo. Quem pediu a verificação, avaliações, comentários e histórico ficam de fora. A análise da IA pode ser retirada antes de baixar, porque ela é escrita a partir das observações da equipe.
 
@@ -75,5 +75,11 @@ deploy/             instalador, Apache e systemd
 **A IA aprende pelo contexto.** Cada análise leva até 3 avaliações recentes da equipe por tipo de achado. Não há treinamento de modelo.
 
 **TLS com sslyze.** O OpenSSL do Debian não fala mais protocolos antigos, então não serve para testá-los. O sslyze roda como processo separado, com argumentos em lista e tempo limite. Ele usa a licença AGPL-3.0: avalie isso antes de distribuir o OpenStrike ou oferecê-lo como serviço a terceiros.
+
+**Portas com nmap.** O nmap roda sem root, por conexão TCP comum (`-sT`), de 300 a 500 tentativas por segundo, sobre o IP que o NetGuard validou. Primeiro acha as portas abertas e depois identifica só os serviços delas. O que o serviço responde vale mais que o número da porta. Fica por último na verificação, para um bloqueio do alvo não atrapalhar os outros módulos.
+
+**Porta que não responde não é porta fechada.** Se nenhuma porta responde, se quase todas parecem abertas ou se o alvo para de responder no meio, o resultado é parcial e nada é dado como resolvido. O perfil Completo sempre testa de novo as portas de achados anteriores, para não dar por fechada uma porta que só o Infra testaria.
+
+**Licença do nmap.** A licença dele (NPSL) restringe o uso dentro de produtos comerciais. O OpenStrike não o distribui: o instalador usa o pacote do Debian. Avalie a licença antes de vender o sistema.
 
 **Sessão no servidor, e não JWT.** Logout, troca de senha e remoção de acesso valem na hora.

@@ -18,10 +18,10 @@ from sqlalchemy.orm import joinedload
 from . import analysis
 from .config import get_settings
 from .db import engine, session_factory
-from .models import AllowedNetwork, Scan, UserSession
+from .models import AllowedNetwork, Finding, Scan, UserSession
 from .netguard import NetGuard
 from .results import save_results
-from .scanners import http, tls
+from .scanners import http, ports, tls
 from .scanners.base import ModuleResult, ScanContext
 
 log = logging.getLogger("openstrike.worker")
@@ -30,10 +30,11 @@ POLL_SECONDS = 1.0
 HEARTBEAT_SECONDS = 2.0
 STALE_AFTER = timedelta(seconds=60)
 MAX_ATTEMPTS = 2
-SCAN_TIMEOUT = 600
+SCAN_TIMEOUT = {"quick": 600, "web_full": 1200, "infra": 3600}
 
-# (nome, função, parcela do progresso)
-MODULES = (("http", http.scan, 45), ("tls", tls.scan, 50))
+# (nome, função, peso no progresso). As portas vêm por último: se o alvo reagir bloqueando o OpenStrike, os outros
+# módulos já terminaram.
+MODULES = (("http", http.scan, 45), ("tls", tls.scan, 50), ("ports", ports.scan, 95))
 
 
 class _Cancelled(Exception):
@@ -108,6 +109,13 @@ async def _execute(scan_id: uuid.UUID, attempt: int) -> list[ModuleResult]:
     async with session_factory()() as db:
         scan = await db.get_one(Scan, scan_id, options=[joinedload(Scan.target)])
         networks = [ipaddress.ip_network(str(c)) for c in await db.scalars(select(AllowedNetwork.cidr))]
+        # A identidade destes achados termina na porta, como em "ports.database:3306".
+        seen = await db.scalars(
+            select(Finding.fingerprint).where(
+                Finding.target_id == scan.target_id, Finding.fingerprint.like("ports.%:%")
+            )
+        )
+        known_ports = frozenset(int(f.rpartition(":")[2]) for f in seen)
     target = scan.target
     if not target.is_active:
         return [ModuleResult("http", "failed", ["O alvo foi desativado antes da verificação."])]
@@ -121,10 +129,15 @@ async def _execute(scan_id: uuid.UUID, attempt: int) -> list[ModuleResult]:
         profile=scan.profile,
         guard=NetGuard(networks),
         extra_ca_file=str(extra_ca) if extra_ca else None,
+        expected_ports=None if target.expected_ports is None else frozenset(target.expected_ports),
+        known_ports=known_ports,
     )
+    modules = [m for m in MODULES if m[0] != "ports" or context.full]
+    total = sum(weight for _, _, weight in modules)
     results = []
     done = 0
-    for name, run, share in MODULES:
+    for name, run, weight in modules:
+        share = 95 * weight // total
 
         async def report(fraction: float, step: str, base: int = done, share: int = share) -> None:
             if not await _update(scan_id, attempt, progress=base + int(share * fraction), current_step=step):
@@ -142,15 +155,23 @@ async def _execute(scan_id: uuid.UUID, attempt: int) -> list[ModuleResult]:
     return results
 
 
+async def _time_limit(scan_id: uuid.UUID) -> int:
+    async with session_factory()() as db:
+        return SCAN_TIMEOUT[(await db.get_one(Scan, scan_id)).profile]
+
+
 async def run_scan(scan_id: uuid.UUID, attempt: int) -> None:
     work = asyncio.create_task(_execute(scan_id, attempt))
     pulse = asyncio.create_task(_heartbeat(scan_id, attempt))
     try:
-        await asyncio.wait({work, pulse}, timeout=SCAN_TIMEOUT, return_when=asyncio.FIRST_COMPLETED)
+        limit = await _time_limit(scan_id)
+        await asyncio.wait({work, pulse}, timeout=limit, return_when=asyncio.FIRST_COMPLETED)
         if pulse.done():
             pulse.result()  # propaga cancelamento ou falha de banco
         if not work.done():
-            await _finish(scan_id, attempt, "failed", "Tempo esgotado", "A verificação passou de 10 minutos.")
+            await _finish(
+                scan_id, attempt, "failed", "Tempo esgotado", f"A verificação passou de {limit // 60} minutos."
+            )
             return
         results = work.result()
         async with session_factory()() as db, db.begin():

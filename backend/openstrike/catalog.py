@@ -58,6 +58,16 @@ _UPDATE_OPENSSL = (
     ),
 )
 
+_FIREWALL = (
+    Fix(
+        "Firewall (ufw)",
+        "# Troque PORTA e IP_AUTORIZADO. A ordem importa: a liberação vem antes do bloqueio.\n"
+        "sudo ufw allow from IP_AUTORIZADO to any port PORTA proto tcp\n"
+        "sudo ufw deny PORTA/tcp\n"
+        "# Portas publicadas pelo Docker ignoram o ufw. Nesse caso, publique em 127.0.0.1.",
+    ),
+)
+
 CATALOG: dict[str, Check] = {
     # --- Web e HTTP ---
     "http.https_missing": Check(
@@ -364,5 +374,69 @@ CATALOG: dict[str, Check] = {
         "Um invasor pode inserir dados no início da conexão de outra pessoa.",
         "Atualize a biblioteca TLS do servidor para uma versão com renegociação segura (RFC 5746).",
         _UPDATE_OPENSSL,
+    ),
+    # --- Portas ---
+    "ports.database": Check(
+        "ports",
+        "Banco de dados aberto na rede",
+        "Bancos de dados são feitos para conversar só com a aplicação. Abertos, ficam sujeitos a tentativas de senha, "
+        "a falhas do próprio serviço e, se estiverem sem senha, à cópia ou perda dos dados.",
+        "Deixe o serviço escutar só no próprio servidor. Se outra máquina precisa acessar, libere apenas o IP dela no "
+        "firewall ou use uma VPN. Confirme também se o acesso exige senha.",
+        (
+            Fix("MySQL ou MariaDB", "# /etc/mysql/mariadb.conf.d/50-server.cnf\nbind-address = 127.0.0.1"),
+            Fix("PostgreSQL", "# postgresql.conf\nlisten_addresses = 'localhost'"),
+            Fix("Redis", "# /etc/redis/redis.conf\nbind 127.0.0.1 -::1\nprotected-mode yes"),
+            *_FIREWALL,
+        ),
+    ),
+    "ports.remote_access": Check(
+        "ports",
+        "Acesso remoto aberto na rede",
+        "Serviços que dão controle da máquina são os mais procurados por invasores, que testam senhas vazadas o dia "
+        "todo. RDP exposto é uma porta de entrada comum de ransomware.",
+        "Publique o acesso remoto só por VPN ou libere no firewall apenas os IPs da equipe. Antes de fechar, confirme "
+        "que você tem outro caminho para entrar no servidor.",
+        _FIREWALL,
+    ),
+    "ports.file_sharing": Check(
+        "ports",
+        "Compartilhamento de arquivos ou RPC aberto na rede",
+        "SMB, NFS e RPC foram feitos para redes locais. Abertos, podem expor arquivos e já foram o caminho de ataques "
+        "em massa, como o WannaCry.",
+        "Bloqueie estas portas na borda da rede e libere só para as máquinas que usam o compartilhamento.",
+        _FIREWALL,
+    ),
+    "ports.cleartext": Check(
+        "ports",
+        "Serviço antigo sem criptografia",
+        "Telnet, FTP e rsh costumam enviar usuário e senha em texto aberto. Quem estiver no caminho consegue ler.",
+        "Troque Telnet e rsh por SSH, e FTP por SFTP ou FTPS. Depois desligue o serviço antigo. Se um equipamento só "
+        "aceita Telnet, restrinja o acesso à rede de gerência. Em FTP, confira se o servidor já exige TLS.",
+        (Fix("Ver o que usa a porta (Linux)", "sudo ss -ltnp 'sport = :PORTA'"), *_FIREWALL),
+    ),
+    "ports.admin": Check(
+        "ports",
+        "Painel ou serviço interno aberto na rede",
+        "Painéis e serviços de infraestrutura dão poder sobre o servidor inteiro. Uma senha fraca ou uma falha sem "
+        "correção basta para perder o controle dele. A API do Docker sem TLS dá acesso de root a quem se conectar.",
+        "Deixe estes serviços só na rede de gerência ou atrás de VPN, com login em duas etapas quando houver.",
+        _FIREWALL,
+    ),
+    "ports.unexpected": Check(
+        "ports",
+        "Porta aberta fora do esperado",
+        "Uma porta que ninguém esperava pode ser um serviço instalado por engano, uma regra de firewall larga demais "
+        "ou sinal de invasão.",
+        "Descubra qual programa abriu a porta. Se não for necessário, desligue. Se for normal, inclua a porta na lista "
+        "de portas esperadas deste alvo.",
+        (Fix("Ver o que usa a porta (Linux)", "sudo ss -ltnp 'sport = :PORTA'"), *_FIREWALL),
+    ),
+    "ports.not_reviewed": Check(
+        "ports",
+        "Portas abertas para conferir",
+        "Cada porta aberta é um serviço que precisa ser mantido e protegido. As que ninguém usa só aumentam o risco.",
+        "Confira se cada porta precisa mesmo existir e desligue as que não são usadas. Depois, registre as normais "
+        "como portas esperadas deste alvo, para as próximas verificações destacarem só o que mudou.",
     ),
 }

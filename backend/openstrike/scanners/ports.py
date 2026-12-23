@@ -1,0 +1,338 @@
+"""Módulo de portas. Usa o nmap para achar portas TCP abertas e identificar o serviço de cada uma.
+
+Só detecta: o nmap roda sem root, por conexão TCP comum, com ritmo limitado, e nunca testa senhas nem falhas.
+Ele recebe sempre um IP já validado pelo NetGuard, com argumentos em lista.
+"""
+
+import asyncio
+import contextlib
+import ipaddress
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+
+from ..netguard import Blocked, Unreachable
+from ..scope import url_host
+from .base import Detected, ModuleResult, Progress, ScanContext, Severity
+
+# Em partes, porque o nmap só informa o andamento quando roda em um terminal.
+ALL_PORTS = tuple(f"{start}-{min(start + 4095, 65535)}" for start in range(1, 65536, 4096))
+DISCOVERY_TIMEOUT = 120  # por parte. Com tudo bloqueado por firewall, uma parte leva cerca de 17 segundos.
+VERSION_TIMEOUT = 420
+# Acima disto, quase sempre é um firewall ou proteção contra ataques que aceita conexão em qualquer porta.
+MAX_OPEN = 200
+
+_BASE = ("nmap", "--unprivileged", "-sT", "-Pn", "-n", "-T3", "-oX", "-")
+# O mínimo evita que um firewall que ignora pacotes faça a verificação durar horas.
+_PACE = ("--min-rate", "300", "--max-rate", "500", "--max-retries", "1")
+_MISSING = "O nmap não está instalado no servidor. Rode o instalador do OpenStrike de novo."
+_UNKNOWN = ("", "unknown", "tcpwrapped")
+
+
+@dataclass(frozen=True)
+class Risky:
+    """Serviço que não deveria estar aberto para qualquer um."""
+
+    check_id: str
+    label: str
+    public: Severity
+    internal: Severity
+    ports: tuple[int, ...]
+    services: tuple[str, ...] = ()  # nomes que o nmap dá ao serviço, em qualquer porta
+    product: str = ""  # para serviços que respondem por HTTP
+
+
+_RISKY = (
+    Risky("ports.database", "MySQL ou MariaDB", "high", "low", (3306,), ("mysql",)),
+    Risky("ports.database", "PostgreSQL", "high", "low", (5432,), ("postgresql",)),
+    Risky("ports.database", "SQL Server", "high", "low", (1433,), ("ms-sql-s",)),
+    Risky("ports.database", "Oracle", "high", "low", (1521,), ("oracle-tns", "oracle")),
+    Risky("ports.database", "MongoDB", "high", "medium", (27017,), ("mongodb", "mongod")),
+    Risky("ports.database", "Redis", "high", "medium", (6379,), ("redis",)),
+    Risky("ports.database", "Memcached", "high", "medium", (11211,), ("memcached", "memcache")),
+    Risky("ports.database", "Elasticsearch", "high", "medium", (9200,), ("elasticsearch",), "elasticsearch"),
+    Risky("ports.database", "CouchDB", "high", "low", (5984,), ("couchdb",), "couchdb"),
+    Risky("ports.database", "Cassandra", "high", "low", (9042,), ("cassandra", "cassandra-native")),
+    Risky("ports.remote_access", "Área de trabalho remota (RDP)", "high", "low", (3389,), ("ms-wbt-server",)),
+    Risky("ports.remote_access", "VNC", "high", "medium", (5900, 5901), ("vnc",)),
+    Risky("ports.remote_access", "Gerenciamento do Windows (WinRM)", "high", "low", (5985, 5986), ("wsman", "wsmans")),
+    Risky("ports.remote_access", "X11", "high", "medium", (6000,), ("x11",)),
+    Risky("ports.remote_access", "MikroTik Winbox", "high", "low", (8291,), ("winbox", "mikrotik-winbox")),
+    Risky("ports.file_sharing", "Compartilhamento do Windows (SMB)", "high", "low", (445,), ("microsoft-ds",)),
+    Risky("ports.file_sharing", "NetBIOS", "high", "low", (139,), ("netbios-ssn",)),
+    Risky("ports.file_sharing", "RPC do Windows", "medium", "info", (135,), ("msrpc",)),
+    Risky("ports.file_sharing", "NFS", "high", "low", (2049,), ("nfs", "nfs_acl")),
+    Risky("ports.file_sharing", "rpcbind", "medium", "info", (111,), ("rpcbind",)),
+    Risky("ports.file_sharing", "rsync", "medium", "low", (873,), ("rsync",)),
+    Risky("ports.cleartext", "Telnet", "high", "medium", (23,), ("telnet",)),
+    Risky("ports.cleartext", "rexec, rlogin ou rsh", "high", "medium", (512, 513, 514), ("exec", "login", "shell")),
+    Risky("ports.cleartext", "FTP", "medium", "low", (21,), ("ftp",)),
+    Risky("ports.admin", "API do Docker", "critical", "high", (2375,), ("docker",), "docker"),
+    Risky("ports.admin", "etcd", "high", "medium", (2379,), ("etcd-client",), "etcd"),
+    Risky("ports.admin", "ZooKeeper", "high", "medium", (2181,), ("zookeeper",)),
+    Risky("ports.admin", "Conector AJP do Tomcat", "high", "medium", (8009,), ("ajp13",)),
+    Risky("ports.admin", "LDAP", "medium", "info", (389,), ("ldap",)),
+    Risky("ports.admin", "Painel cPanel ou WHM", "medium", "low", (2082, 2083, 2086, 2087)),
+    Risky("ports.admin", "Webmin", "medium", "low", (10000,), (), "miniserv"),
+    Risky("ports.admin", "Proxmox VE", "medium", "low", (8006,), (), "proxmox"),
+    Risky("ports.admin", "Kibana", "medium", "low", (5601,), (), "kibana"),
+    Risky("ports.admin", "Painel do RabbitMQ", "medium", "low", (15672,), (), "rabbitmq"),
+)
+CHECKS = frozenset({*(r.check_id for r in _RISKY), "ports.unexpected", "ports.not_reviewed"})
+
+
+class NmapError(Exception):
+    """A mensagem é mostrada ao usuário."""
+
+
+@dataclass(frozen=True)
+class Service:
+    name: str = ""
+    probed: bool = False  # o serviço respondeu; se falso, o nome vem só do número da porta
+    product: str = ""
+    version: str = ""
+
+    @property
+    def known(self) -> bool:
+        return self.probed and self.name not in _UNKNOWN
+
+    @property
+    def software(self) -> str:
+        return f"{self.product} {self.version}".strip()
+
+
+def classify(port: int, service: Service) -> Risky | None:
+    """O que o serviço respondeu vale mais que o número da porta: um SSH na 3306 não é um MySQL."""
+    if not service.known:
+        return next((r for r in _RISKY if port in r.ports), None)
+    name, product = service.name.lower(), service.product.lower()
+    for risky in _RISKY:
+        if name in risky.services or (risky.product and risky.product in product):
+            return risky
+    if name.startswith(("http", "ssl")):
+        # Muitos painéis só dizem que falam HTTP. Nesses, a porta conhecida é a melhor pista.
+        return next((r for r in _RISKY if port in r.ports), None)
+    return None
+
+
+async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
+    await progress(0.0, "Preparando a verificação de portas")
+    try:
+        addresses = await ctx.guard.resolve(ctx.host)
+    except (Unreachable, Blocked) as exc:
+        return ModuleResult("ports", "failed", [str(exc)])
+    ip = addresses[0]
+    infra = ctx.profile == "infra"
+    label = "Procurando portas abertas" + (" (todas as 65.535)" if infra else "")
+    found = []
+    try:
+        parts = ALL_PORTS if infra else (await _common_ports(ctx),)
+        for done, part in enumerate(parts):
+            await progress(0.8 * done / len(parts), label)
+            found.append(await _nmap([*_PACE, "-p", part], ip, DISCOVERY_TIMEOUT))
+    except NmapError as exc:
+        return ModuleResult("ports", "failed", [str(exc)])
+    open_ports = sorted({port for part in found for port in _open_ports(part)})
+
+    services: dict[int, Service] | None = {}
+    problem = ""
+    if 0 < len(open_ports) <= MAX_OPEN:
+        await progress(0.8, "Identificando os serviços encontrados")
+        try:
+            wanted = ",".join(map(str, open_ports))
+            services = _services(await _nmap(["-sV", "--version-light", "-p", wanted], ip, VERSION_TIMEOUT))
+        except NmapError as exc:
+            services, problem = None, str(exc)
+    result = analyze(ctx, ip, open_ports, services, answered=any(map(_answered, found)))
+    if problem:
+        result.partial(f"As portas foram encontradas, mas os serviços não foram identificados. {problem}")
+    if len(addresses) > 1:
+        result.notes.append(f"{ctx.host} tem {len(addresses)} endereços IP. Só as portas de {ip} foram verificadas.")
+    return result
+
+
+def analyze(
+    ctx: ScanContext, ip: str, open_ports: list[int], services: dict[int, Service] | None, *, answered: bool
+) -> ModuleResult:
+    """`services` nulo: a identificação falhou. `answered`: alguma porta respondeu, aberta ou fechada."""
+    everything = ctx.profile == "infra"
+    result = ModuleResult("ports")
+    result.facts = [
+        ("IP verificado", ip),
+        ("Portas testadas", "Todas as 65.535 TCP" if everything else "As 1.000 TCP mais comuns e as de maior risco"),
+        ("Portas abertas", str(len(open_ports))),
+    ]
+    if not answered:
+        # Bloqueio do scanner e servidor sem portas abertas são iguais vistos daqui, então nada é dado como resolvido.
+        result.partial(
+            f"Nenhuma porta de {ip} respondeu. O servidor pode estar fora do ar ou um firewall pode estar "
+            "bloqueando o OpenStrike."
+        )
+        return result
+    if len(open_ports) > MAX_OPEN:
+        result.partial(
+            f"{len(open_ports)} portas aceitaram conexão. Isso costuma ser um firewall ou proteção contra ataques "
+            "respondendo no lugar do servidor, então as portas não foram avaliadas."
+        )
+        return result
+
+    expected = None
+    if ctx.expected_ports is not None:
+        expected = ctx.expected_ports | {p for p in (ctx.http_port, ctx.https_port) if p}
+    public = ipaddress.ip_address(ip).is_global
+    for port in open_ports:
+        service = (services or {}).get(port, Service())
+        is_expected = None if expected is None else port in expected
+        result.facts.append((f"{port}/tcp", _describe(service, is_expected)))
+        if risky := classify(port, service):
+            result.findings.append(_risky_finding(risky, ip, port, service, public, is_expected))
+        elif is_expected is False:
+            result.findings.append(_unexpected_finding(ip, port, service, public))
+    if expected is None and open_ports:
+        result.findings.append(_not_reviewed(open_ports))
+    if ctx.expected_ports and (missing := sorted(ctx.expected_ports - set(open_ports))):
+        # As portas esperadas entram sempre na lista testada, então faltar aqui é um resultado de verdade.
+        result.facts.append(("Esperadas, mas não abertas", ", ".join(map(str, missing))))
+
+    if services is None:
+        return result
+    if open_ports and not services:
+        result.partial(
+            "O servidor parou de responder durante a verificação. Um firewall pode ter bloqueado o OpenStrike."
+        )
+        return result
+    result.evaluated |= CHECKS
+    return result
+
+
+def _describe(service: Service, expected: bool | None) -> str:
+    if service.known:
+        text = f"{service.name}, {service.software}" if service.software else service.name
+    else:
+        text = "aberta, mas o serviço não se identificou"
+    return text + {None: "", True: " (esperada)", False: " (fora da lista de esperadas)"}[expected]
+
+
+def _evidence(ip: str, port: int, service: Service) -> list[tuple[str, str]]:
+    items = [("Endereço", f"{url_host(ip)}:{port}")]
+    if service.known:
+        items.append(("Serviço identificado", service.name))
+        if service.software:
+            items.append(("Software informado", service.software))
+    else:
+        items.append(("Serviço identificado", "Não respondeu à identificação"))
+    return items
+
+
+def _risky_finding(risky: Risky, ip: str, port: int, service: Service, public: bool, expected: bool | None) -> Detected:
+    evidence = _evidence(ip, port, service)
+    if expected is not None:
+        evidence.append(("Na lista de portas esperadas", "Sim" if expected else "Não"))
+    description = f"A porta {port} aceitou conexão a partir do servidor do OpenStrike."
+    if not service.known:
+        description += f" O serviço não se identificou. {risky.label} foi deduzido pelo número da porta."
+    return Detected(
+        risky.check_id,
+        risky.public if public else risky.internal,
+        description,
+        evidence,
+        title=f"{risky.label}: porta {port} aberta {'para a internet' if public else 'na rede interna'}",
+        discriminator=str(port),
+    )
+
+
+def _unexpected_finding(ip: str, port: int, service: Service, public: bool) -> Detected:
+    return Detected(
+        "ports.unexpected",
+        "medium" if public else "low",
+        f"A porta {port} está aberta, mas não está na lista de portas esperadas deste alvo.",
+        _evidence(ip, port, service),
+        title=f"Porta {port} aberta fora do esperado",
+        discriminator=str(port),
+    )
+
+
+def _not_reviewed(open_ports: list[int]) -> Detected:
+    return Detected(
+        "ports.not_reviewed",
+        "info",
+        "Estas portas aceitaram conexão. Este alvo ainda não tem uma lista de portas esperadas para comparar.",
+        [("Portas abertas agora", ", ".join(map(str, open_ports)))],
+    )
+
+
+async def _common_ports(ctx: ScanContext) -> str:
+    """As mil mais comuns, as de maior risco, as esperadas e as que já apareceram em algum achado.
+
+    As duas últimas são o que permite dizer, também neste perfil, que uma porta foi fechada.
+    """
+    listing = await _nmap(["--top-ports", "1000"], None, 30)
+    info = listing.find("scaninfo")
+    if info is None:
+        raise NmapError("O nmap não informou a lista de portas mais comuns.")
+    extra = {p for r in _RISKY for p in r.ports} | ctx.known_ports | (ctx.expected_ports or frozenset())
+    return ",".join([info.get("services", ""), *map(str, sorted(extra))])
+
+
+async def _nmap(arguments: list[str], ip: str | None, timeout: float) -> ET.Element:  # noqa: ASYNC109
+    command = [*_BASE, *arguments]
+    if ip is not None:
+        command += ["-6", ip] if ":" in ip else [ip]
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+    except FileNotFoundError as exc:
+        raise NmapError(_MISSING) from exc
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(), timeout)
+    except TimeoutError as exc:
+        raise NmapError("A verificação de portas passou do limite de tempo.") from exc
+    finally:
+        if process.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
+    if process.returncode != 0:
+        raise NmapError(f"O nmap terminou com código {process.returncode}.")
+    try:
+        return ET.fromstring(output)  # noqa: S314 - escrito pelo nmap, que escapa o que veio do alvo
+    except ET.ParseError as exc:
+        raise NmapError("O resultado do nmap não pôde ser lido.") from exc
+
+
+def _open_ports(root: ET.Element) -> list[int]:
+    return [int(p.get("portid", 0)) for p in root.iter("port") if _state(p) == "open"]
+
+
+def _answered(root: ET.Element) -> bool:
+    return any(_state(p) in ("open", "closed") for p in root.iter("port")) or any(
+        e.get("state") == "closed" for e in root.iter("extraports")
+    )
+
+
+def _state(port: ET.Element) -> str:
+    state = port.find("state")
+    return "" if state is None else state.get("state", "")
+
+
+def _services(root: ET.Element) -> dict[int, Service]:
+    """Só as portas que continuavam abertas na hora da identificação."""
+    found = {}
+    for port in root.iter("port"):
+        if _state(port) != "open":
+            continue
+        item = port.find("service")
+        found[int(port.get("portid", 0))] = (
+            Service()
+            if item is None
+            else Service(
+                item.get("name", ""),
+                item.get("method") == "probed",
+                item.get("product", "")[:200],
+                item.get("version", "")[:100],
+            )
+        )
+    return found

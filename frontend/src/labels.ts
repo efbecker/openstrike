@@ -32,8 +32,8 @@ export const scanStatusLabel: Record<ScanStatus, string> = {
   failed: 'Falhou',
   cancelled: 'Cancelada',
 }
-export const profileLabel: Record<Profile, string> = { quick: 'Rápido', web_full: 'Completo Web' }
-export const moduleLabel: Record<ScanModule['module'], string> = { http: 'Web e HTTP', tls: 'TLS e certificado' }
+export const profileLabel: Record<Profile, string> = { quick: 'Rápido', web_full: 'Completo', infra: 'Infra' }
+export const moduleLabel: Record<ScanModule['module'], string> = { http: 'Web e HTTP', tls: 'TLS e certificado', ports: 'Portas e serviços' }
 export const moduleStatusLabel: Record<ScanModule['status'], string> = {
   completed: 'Verificado',
   partial: 'Verificado em parte',

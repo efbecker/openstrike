@@ -53,7 +53,7 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
     except Unreachable as exc:
         if exc.refused:
             return ModuleResult("tls", "skipped", [f"{exc} Não há TLS para analisar."])
-        return ModuleResult("tls", "failed", [str(exc)])
+        return ModuleResult("tls", "skipped" if ctx.web_optional else "failed", [str(exc)])
     except Blocked as exc:
         return ModuleResult("tls", "failed", [str(exc)])
 

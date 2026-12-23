@@ -103,6 +103,11 @@ class NetworkOut(Out):
         return str(value)
 
 
+Ports = Annotated[
+    list[Annotated[int, Field(ge=1, le=65535)]],
+    Field(max_length=200),
+    AfterValidator(lambda ports: sorted(set(ports))),
+]
 Tags = Annotated[list[_text(40)], Field(max_length=10)]  # type: ignore[valid-type]
 
 
@@ -110,6 +115,7 @@ class TargetCreateIn(In):
     address: Annotated[str, StringConstraints(max_length=600)]
     name: _text(120, 0) = ""  # type: ignore[valid-type]
     tags: Tags = []
+    expected_ports: Ports | None = None
     include_subdomains: bool = False
     authorization_note: _text(2000, 5)  # type: ignore[valid-type]
     authorization_confirmed: Literal[True]
@@ -118,6 +124,7 @@ class TargetCreateIn(In):
 class TargetUpdateIn(In):
     name: Name | None = None
     tags: Tags | None = None
+    expected_ports: Ports | None = None  # nulo explícito apaga a lista
     is_active: bool | None = None
     include_subdomains: bool | None = None
 
@@ -135,6 +142,7 @@ class TargetOut(TargetRef):
     path: str
     include_subdomains: bool
     tags: list[str]
+    expected_ports: list[int] | None
     is_active: bool
     authorization_note: str
     authorized_by: UserRef | None
@@ -146,7 +154,7 @@ class TargetOut(TargetRef):
 
 class ScanCreateIn(In):
     target_id: UUID
-    profile: Literal["quick", "web_full"]
+    profile: Literal["quick", "web_full", "infra"]
     authorization_confirmed: Literal[True]
     use_ai: bool = False
 
