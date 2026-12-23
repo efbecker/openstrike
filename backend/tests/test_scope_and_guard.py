@@ -94,6 +94,32 @@ async def test_dns_answer_is_filtered(monkeypatch: pytest.MonkeyPatch) -> None:
         await guard.connect_ip("interno.example", 80)
 
 
+@pytest.mark.parametrize(
+    ("error", "www", "expected", "suggests"),
+    [
+        (socket.gaierror(socket.EAI_NONAME, ""), "93.184.215.14", "não encontrou o domínio", True),
+        (socket.gaierror(socket.EAI_NODATA, ""), "93.184.215.14", "não aponta para nenhum", True),
+        (socket.gaierror(socket.EAI_NONAME, ""), None, "não encontrou o domínio", False),
+        (socket.gaierror(socket.EAI_NONAME, ""), "10.0.0.1", "não encontrou o domínio", False),
+        (socket.gaierror(socket.EAI_AGAIN, ""), "93.184.215.14", "falhou ou demorou", False),
+        (TimeoutError(), "93.184.215.14", "falhou ou demorou", False),
+    ],
+)
+async def test_dns_errors_are_distinct(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, www: str | None, expected: str, suggests: bool
+) -> None:
+    async def fake(host: str, *_: object, **__: object) -> list:
+        if host == "www.site.example" and www:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (www, 0))]
+        raise error
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake)
+    with pytest.raises(Unreachable) as info:
+        await NetGuard([]).resolve("site.example")
+    assert expected in str(info.value)
+    assert ("www.site.example" in str(info.value)) is suggests
+
+
 async def test_refused_port_is_distinct(local_guard: NetGuard) -> None:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

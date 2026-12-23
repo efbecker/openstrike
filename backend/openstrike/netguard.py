@@ -30,6 +30,7 @@ _SENSITIVE: tuple[IPNetwork, ...] = tuple(
 )
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
 CONNECT_TIMEOUT = 6.0
+DNS_TIMEOUT = 10.0
 
 
 class Blocked(Exception):
@@ -81,15 +82,38 @@ class NetGuard:
     networks: list[IPNetwork]
     _pinned: dict[tuple[str, int], str] = field(default_factory=dict)
 
+    async def _lookup(self, host: str) -> set[IPAddress]:
+        infos = await asyncio.wait_for(
+            asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM), DNS_TIMEOUT
+        )
+        return {ipaddress.ip_address(str(info[4][0]).split("%")[0]) for info in infos}
+
+    async def _www_resolves(self, host: str) -> bool:
+        if host.startswith("www."):
+            return False
+        try:
+            return any(is_allowed(ip, self.networks) for ip in await self._lookup(f"www.{host}"))
+        except (OSError, UnicodeError, TimeoutError):
+            return False
+
     async def resolve(self, host: str) -> list[str]:
         """IPs do host que podem ser acessados, IPv4 primeiro."""
         try:
-            infos = await asyncio.wait_for(
-                asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM), 10
-            )
+            ips = await self._lookup(host)
         except (OSError, UnicodeError, TimeoutError) as exc:
-            raise Unreachable(f"O DNS não encontrou o endereço {host}.") from exc
-        ips = {ipaddress.ip_address(str(info[4][0]).split("%")[0]) for info in infos}
+            code = exc.errno if isinstance(exc, socket.gaierror) else None
+            if code == socket.EAI_NODATA:
+                message = f"O domínio {host} existe, mas não aponta para nenhum endereço IP."
+            elif code == socket.EAI_NONAME or isinstance(exc, UnicodeError):
+                message = f"O DNS não encontrou o domínio {host}. Confira se o endereço está certo."
+            else:
+                raise Unreachable(
+                    f"O DNS do servidor falhou ou demorou ao procurar {host}. O domínio pode estar certo: "
+                    "tente de novo em alguns minutos e, se continuar, confira o DNS do servidor."
+                ) from exc
+            if await self._www_resolves(host):
+                message += f" Já www.{host} tem um endereço IP: cadastre-o como alvo e verifique por ele."
+            raise Unreachable(message) from exc
         allowed = sorted((ip for ip in ips if is_allowed(ip, self.networks)), key=lambda ip: (ip.version, ip))
         if not allowed:
             found = ", ".join(sorted(map(str, ips)))
