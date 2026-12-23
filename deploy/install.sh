@@ -4,7 +4,7 @@ set -euo pipefail
 
 usage() {
     cat <<'TEXT'
-Uso: sudo ./deploy/install.sh --domain openstrike.exemplo.com.br --admin-email voce@exemplo.com.br [opções]
+Uso: install.sh --domain openstrike.exemplo.com.br --admin-email voce@exemplo.com.br [opções]
 
   --domain NOME        Endereço pelo qual a equipe vai acessar
   --admin-email EMAIL  Primeiro administrador (a senha é pedida na instalação)
