@@ -56,16 +56,17 @@ Para instalar a partir de uma cópia local do código, use `sudo ./deploy/instal
 
 ## Desenvolver
 
-Requer Python 3.12 ou mais novo, Node 20.19 ou mais novo, e PostgreSQL.
+No Debian 13, tudo vem dos pacotes do sistema:
 
 ```sh
-docker run -d --name openstrike-db -p 127.0.0.1:5433:5432 -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=openstrike postgres:17
-docker exec openstrike-db createdb -U postgres openstrike_test
+sudo apt install -y git nodejs npm postgresql python3-venv
+sudo -u postgres createuser --createdb "$USER"
+createdb openstrike && createdb openstrike_test
 
 cd backend
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.lock && pip install -e '.[dev]'
-export OPENSTRIKE_DATABASE_URL=postgresql+asyncpg://postgres:dev@127.0.0.1:5433/openstrike
+export OPENSTRIKE_DATABASE_URL="postgresql+asyncpg:///openstrike?host=/var/run/postgresql"
 export OPENSTRIKE_COOKIE_SECURE=false
 alembic upgrade head
 openstrike-admin create-admin --email voce@exemplo.com.br

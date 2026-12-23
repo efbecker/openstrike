@@ -43,6 +43,8 @@ As tabelas de provedores e de análise de IA entram com a integração do Claude
 
 ## Decisões
 
+**Um servidor, sem microsserviços.** O OpenStrike é uma aplicação só, instalada direto no Debian: um código, um banco e dois processos do systemd (API e worker). Não usa Docker, Redis nem serviço de fila. Novas funções entram como módulos deste mesmo código.
+
 **Fila no PostgreSQL.** O worker pega o próximo scan com `FOR UPDATE SKIP LOCKED`. Um sinal a cada 2 segundos mostra que ele está vivo. Depois de 60 segundos sem sinal, o scan volta à fila uma vez. Na segunda falha, é encerrado com erro.
 
 **Anti-SSRF.** Cada conexão resolve o nome, valida o IP e conecta no próprio IP validado, inclusive a cada redirecionamento. Loopback e metadados de nuvem só abrem se a faixa liberada estiver dentro deles, então liberar uma rede ampla não os expõe. Redirecionamento para fora do escopo não é seguido.

@@ -13,14 +13,14 @@ from pathlib import Path
 import pytest
 
 TEST_URL = os.environ.get(
-    "OPENSTRIKE_TEST_DATABASE_URL", "postgresql+asyncpg://postgres:dev@127.0.0.1:5433/openstrike_test"
+    "OPENSTRIKE_TEST_DATABASE_URL", "postgresql+asyncpg:///openstrike_test?host=/var/run/postgresql"
 )
 os.environ["OPENSTRIKE_DATABASE_URL"] = TEST_URL
 os.environ["OPENSTRIKE_COOKIE_SECURE"] = "false"
 
 import httpx
 import trustme
-from sqlalchemy import text
+from sqlalchemy import make_url, text
 
 from openstrike.db import engine, session_factory
 from openstrike.main import app
@@ -33,7 +33,7 @@ PASSWORD = "uma-senha-bem-longa"
 
 @pytest.fixture(scope="session", autouse=True)
 def _migrated() -> None:
-    if "test" not in TEST_URL.rsplit("/", 1)[1]:
+    if "test" not in (make_url(TEST_URL).database or ""):
         pytest.exit("O nome do banco de testes precisa conter 'test', porque os dados são apagados.")
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=Path(__file__).parents[1], check=True)
 
