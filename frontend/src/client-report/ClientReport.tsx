@@ -1,0 +1,238 @@
+import type { Analysis, Finding, FindingReview, Report, ScanModule, Severity } from '../api'
+import { assessmentLabel, formatDate, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel, statusLabel } from '../labels'
+
+/**
+ * O relatório que vai para o cliente. Fica de fora o que é só da equipe: quem pediu a verificação, avaliações, comentários,
+ * histórico, motivo de risco aceito e a comparação com verificações anteriores.
+ */
+export function ClientReport({ report, analysis }: { report: Report; analysis: Analysis | null }) {
+  const { target, findings, modules, score } = report
+  const result = analysis?.result
+  const incomplete = modules.some((m) => m.status === 'partial' || m.status === 'failed')
+  const numbers = new Map(findings.map((f, index) => [f.occurrence_id, index + 1]))
+  const titles = new Map(findings.map((f) => [f.occurrence_id, f.title]))
+  const related = (ids: string[]) =>
+    ids.length > 0 && (
+      <span className="related">
+        {ids.map((id) => (
+          <a key={id} href={`#achado-${numbers.get(id)}`}>
+            {numbers.get(id)}. {titles.get(id)}
+          </a>
+        ))}
+      </span>
+    )
+  return (
+    <>
+      <header className="top">
+        <div className="wrap">
+          <p className="brand">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <rect width="32" height="32" rx="9" fill="#fff" />
+              <path d="M9 16.5l4.6 4.6L23.5 11" fill="none" stroke="#17645f" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            OpenStrike
+          </p>
+          <h1>Relatório de segurança: {target.name}</h1>
+          <p className="meta">
+            {target.address !== target.name && <span>{target.address}</span>}
+            <span>Verificado em {formatDate(report.finished_at ?? report.queued_at)}</span>
+            <span>Perfil {profileLabel[report.profile]}</span>
+          </p>
+        </div>
+      </header>
+
+      <main className="wrap">
+        <section className="card overview">
+          <div>
+            <h2>Score</h2>
+            <p className={`score ${score === null ? '' : scoreTone(score).text}`}>
+              {score ?? '—'}
+              <small>/100</small>
+            </p>
+            {score !== null && <p className="strong">{incomplete ? 'Resultado parcial' : scoreTone(score).label}</p>}
+          </div>
+          <div>
+            <h2>{findings.length === 0 ? 'Nenhum problema encontrado' : findings.length === 1 ? '1 ponto encontrado' : `${findings.length} pontos encontrados`}</h2>
+            {findings.length > 0 && (
+              <ul className="counts">
+                {SEVERITIES.map((severity) => {
+                  const count = findings.filter((f) => f.severity === severity).length
+                  return (
+                    count > 0 && (
+                      <li key={severity} className={severity}>
+                        <b>{count}</b> {severityLabel[severity]}
+                      </li>
+                    )
+                  )
+                })}
+              </ul>
+            )}
+            <p className="soft">
+              {incomplete
+                ? 'Parte da verificação não terminou, então podem existir problemas que não aparecem aqui. Veja o que ficou de fora no fim do relatório.'
+                : findings.length === 0
+                  ? 'As checagens deste perfil passaram. Verifique de novo depois de mudanças no servidor.'
+                  : 'Os pontos estão em ordem de gravidade. Cada um traz a evidência, o motivo e a correção.'}
+            </p>
+          </div>
+        </section>
+
+        {result && (
+          <section className="card">
+            <h2>Resumo e prioridades</h2>
+            <p className="lines">{result.summary}</p>
+            {result.priorities.length > 0 && (
+              <>
+                <h3>O que fazer primeiro</h3>
+                <ol className="steps">
+                  {result.priorities.map((item, index) => (
+                    <li key={index}>
+                      <strong>{item.action}</strong>
+                      <span className="block">{item.reason}</span>
+                      {related(item.occurrence_ids)}
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+            {result.risk_chains.length > 0 && (
+              <>
+                <h3>Riscos que se somam</h3>
+                <ul className="plain">
+                  {result.risk_chains.map((item, index) => (
+                    <li key={index}>
+                      <strong>{item.title}</strong>
+                      <span className="block">{item.explanation}</span>
+                      {related(item.occurrence_ids)}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="note">Este resumo e as orientações marcadas como “Análise por IA” foram escritos por inteligência artificial. Confira antes de aplicar.</p>
+          </section>
+        )}
+
+        {findings.length > 0 && (
+          <>
+            <nav className="card" aria-labelledby="indice">
+              <h2 id="indice">Índice</h2>
+              <ol className="index">
+                {findings.map((f, index) => (
+                  <li key={f.occurrence_id}>
+                    <span className="number">{index + 1}</span>
+                    <a href={`#achado-${index + 1}`}>{f.title}</a>
+                    <Badge severity={f.severity} />
+                  </li>
+                ))}
+              </ol>
+            </nav>
+            {findings.map((f, index) => (
+              <FindingSection key={f.occurrence_id} finding={f} number={index + 1} review={result?.findings[f.occurrence_id]} />
+            ))}
+          </>
+        )}
+
+        <section className="card">
+          <h2>O que foi verificado</h2>
+          {modules.map((m) => (
+            <ModuleSection key={m.module} module={m} />
+          ))}
+          <p className="note">
+            O relatório mostra a situação do endereço na data da verificação e cobre só os itens acima. Ele traz detalhes técnicos do ambiente: compartilhe apenas com quem vai cuidar da correção.
+          </p>
+        </section>
+      </main>
+    </>
+  )
+}
+
+function Badge({ severity }: { severity: Severity }) {
+  return <span className={`badge ${severity}`}>{severityLabel[severity]}</span>
+}
+
+function FindingSection({ finding, number, review }: { finding: Finding; number: number; review?: FindingReview }) {
+  return (
+    <article id={`achado-${number}`} className={`card finding ${finding.severity}`}>
+      <p className="tags">
+        <Badge severity={finding.severity} />
+        {finding.status !== 'open' && <span className="badge status">{statusLabel[finding.status]}</span>}
+      </p>
+      <h2>
+        {number}. {finding.title}
+      </h2>
+      <h3>O que encontramos</h3>
+      <p>{finding.description}</p>
+      <Pairs items={finding.evidence} />
+      <h3>Por que isso importa</h3>
+      <p>{finding.why}</p>
+      <h3>Como corrigir</h3>
+      <p>{finding.recommendation}</p>
+      <Codes items={finding.fixes} />
+      {review && (
+        <section className="review">
+          <h3>Análise por IA</h3>
+          <p>
+            <strong>{assessmentLabel[review.assessment]}.</strong> {review.assessment_reason}
+          </p>
+          <p className="lines">{review.diagnosis}</p>
+          {review.steps.length > 0 && (
+            <ol className="steps">
+              {review.steps.map((step, index) => (
+                <li key={index}>{step}</li>
+              ))}
+            </ol>
+          )}
+          <Codes items={review.snippets} />
+        </section>
+      )}
+    </article>
+  )
+}
+
+function ModuleSection({ module }: { module: ScanModule }) {
+  return (
+    <section className="module">
+      <h3>
+        {moduleLabel[module.module] ?? module.module} <span className={`module-status ${module.status}`}>{moduleStatusLabel[module.status]}</span>
+      </h3>
+      {module.notes.map((note) => (
+        <p key={note} className="soft">
+          {note}
+        </p>
+      ))}
+      {module.facts.length > 0 && (
+        <details>
+          <summary>Ver dados coletados</summary>
+          <Pairs items={module.facts} />
+        </details>
+      )}
+    </section>
+  )
+}
+
+function Pairs({ items }: { items: { label: string; value: string }[] }) {
+  if (items.length === 0) return null
+  return (
+    <dl>
+      {items.map((item, index) => (
+        <div key={index}>
+          <dt>{item.label}</dt>
+          <dd>{item.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/** O arquivo não tem JavaScript, então um clique seleciona o trecho inteiro para copiar. */
+function Codes({ items }: { items: { label: string; code: string }[] }) {
+  return items.map((item, index) => (
+    <figure key={index}>
+      <figcaption>
+        {item.label} <span>Clique no código para selecionar tudo</span>
+      </figcaption>
+      <pre>{item.code}</pre>
+    </figure>
+  ))
+}

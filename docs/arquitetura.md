@@ -68,6 +68,8 @@ deploy/             instalador, Apache e systemd
 
 **O que sai do servidor.** Endereço e etiquetas do alvo, dados dos módulos, achados com evidência, observações e avaliações da equipe. Nomes, e-mails e a justificativa da autorização não são enviados. Credenciais reconhecidas são mascaradas, mas essa máscara não é uma garantia.
 
+**Relatório para o cliente.** O navegador monta o HTML com os mesmos dados da tela (`frontend/src/client-report/`), então não há rota nova na API. O arquivo leva estilo e fonte embutidos, não tem JavaScript e traz uma CSP que bloqueia scripts e rede, porque parte do texto vem do alvo. Quem pediu a verificação, avaliações, comentários e histórico ficam de fora. A análise da IA pode ser retirada antes de baixar, porque ela é escrita a partir das observações da equipe.
+
 **Chave de API.** Fica criptografada com Fernet. A chave que a abre está em `/etc/openstrike/openstrike.env`, fora do banco. A API devolve só os 4 últimos caracteres.
 
 **A IA aprende pelo contexto.** Cada análise leva até 3 avaliações recentes da equipe por tipo de achado. Não há treinamento de modelo.

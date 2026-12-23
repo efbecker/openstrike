@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { api, type Report, type Scan, type ScanModule, type Severity } from '../api'
 import { AnalysisPanel } from '../components/AnalysisPanel'
+import { DownloadReport } from '../components/DownloadReport'
 import { FindingCard } from '../components/FindingCard'
 import { Button, ButtonLink, Empty, ErrorText, Loading, PageTitle, Panel, Score, SeverityBadge } from '../components/ui'
 import { formatDate, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel } from '../labels'
@@ -126,6 +127,7 @@ function Results({ report }: { report: Report }) {
             </p>
           )}
         </Panel>
+        <DownloadReport report={report} />
         <Panel>
           <h2 className="mb-3 font-bold">O que foi verificado</h2>
           <ul className="space-y-4">

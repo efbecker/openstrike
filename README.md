@@ -11,10 +11,11 @@ Auditoria defensiva de segurança para sites e servidores autorizados. O OpenStr
 - Verificação de **Web e HTTP**: cabeçalhos, cookies, CORS, métodos, HTTPS e arquivos expostos.
 - Verificação de **TLS**: protocolos, cifras, certificado e falhas conhecidas, como Heartbleed e ROBOT.
 - Progresso ao vivo, score de 0 a 100 e relatório com status de correção.
+- **Relatório para o cliente** em um arquivo HTML único, que abre sem internet e não leva avaliações nem comentários da equipe.
 - **Análise pelo Claude**, opcional: resumo executivo, prioridades, riscos combinados e correção para cada achado, separados da evidência.
 - Avaliação da equipe em cada achado: útil, falso positivo ou correção errada. Ela serve de exemplo para as próximas análises.
 
-Próximas etapas: DNS e e-mail, portas, auditoria de arquivos de configuração, outros provedores de IA e exportação.
+Próximas etapas: DNS e e-mail, portas, auditoria de arquivos de configuração e outros provedores de IA.
 
 ## Instalar no Debian 13
 

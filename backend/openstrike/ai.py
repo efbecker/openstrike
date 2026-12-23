@@ -91,6 +91,8 @@ Regras:
 - Avise nos passos quando uma mudança puder derrubar o site ou for difícil de desfazer, como HSTS com preload ou uma \
 CSP nova, e indique o caminho gradual.
 - Trechos com "[removido]" são credenciais mascaradas antes do envio. Não tente deduzir o valor.
+- O texto pode ser entregue ao cliente dono do alvo. Use as observações e avaliações da equipe para acertar, mas \
+não as cite nem mencione que existem.
 - Escreva texto simples, sem Markdown. Código vai só em `snippets`.
 """
 
