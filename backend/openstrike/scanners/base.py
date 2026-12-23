@@ -1,0 +1,63 @@
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Literal
+
+from ..netguard import NetGuard
+from ..scope import in_scope
+
+Severity = Literal["critical", "high", "medium", "low", "info"]
+SEVERITY_ORDER: dict[str, int] = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+
+
+@dataclass(frozen=True)
+class Detected:
+    """Problema encontrado. Os textos fixos (por que importa, correção) vêm do catálogo."""
+
+    check_id: str
+    severity: Severity
+    description: str
+    evidence: list[tuple[str, str]]
+    title: str | None = None  # substitui o título do catálogo
+    # Diferencia achados do mesmo tipo no mesmo alvo, como dois cookies.
+    discriminator: str = ""
+
+
+@dataclass
+class ModuleResult:
+    module: str
+    status: Literal["completed", "partial", "failed", "skipped"] = "completed"
+    notes: list[str] = field(default_factory=list)
+    facts: list[tuple[str, str]] = field(default_factory=list)
+    findings: list[Detected] = field(default_factory=list)
+    # Checagens que chegaram a uma conclusão. Só elas permitem dizer que um problema sumiu.
+    evaluated: set[str] = field(default_factory=set)
+
+    def partial(self, note: str) -> None:
+        self.status = "partial"
+        self.notes.append(note)
+
+    def check(self, check_id: str, *found: Detected | None) -> None:
+        self.evaluated.add(check_id)
+        self.findings.extend(f for f in found if f is not None)
+
+
+@dataclass(frozen=True)
+class ScanContext:
+    host: str
+    http_port: int | None
+    https_port: int | None
+    path: str
+    include_subdomains: bool
+    profile: str
+    guard: NetGuard
+    extra_ca_file: str | None = None
+
+    @property
+    def full(self) -> bool:
+        return self.profile == "web_full"
+
+    def allows(self, host: str) -> bool:
+        return in_scope(host, self.host, self.include_subdomains)
+
+
+Progress = Callable[[float, str], Awaitable[None]]

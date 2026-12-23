@@ -1,0 +1,65 @@
+import type { FindingStatus, Profile, ScanModule, ScanStatus, Severity, Verdict } from './api'
+
+export const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low', 'info']
+
+export const severityLabel: Record<Severity, string> = {
+  critical: 'Crítico',
+  high: 'Alto',
+  medium: 'Médio',
+  low: 'Baixo',
+  info: 'Informativo',
+}
+export const statusLabel: Record<FindingStatus, string> = {
+  open: 'Aberto',
+  in_progress: 'Em correção',
+  resolved: 'Resolvido',
+  accepted: 'Risco aceito',
+}
+export const verdictLabel: Record<Verdict, string> = {
+  useful: 'Útil',
+  false_positive: 'Falso positivo',
+  wrong_fix: 'Correção errada',
+}
+export const scanStatusLabel: Record<ScanStatus, string> = {
+  queued: 'Na fila',
+  running: 'Em andamento',
+  completed: 'Concluída',
+  failed: 'Falhou',
+  cancelled: 'Cancelada',
+}
+export const profileLabel: Record<Profile, string> = { quick: 'Rápido', web_full: 'Completo Web' }
+export const moduleLabel: Record<ScanModule['module'], string> = { http: 'Web e HTTP', tls: 'TLS e certificado' }
+export const moduleStatusLabel: Record<ScanModule['status'], string> = {
+  completed: 'Verificado',
+  partial: 'Verificado em parte',
+  failed: 'Não verificado',
+  skipped: 'Não se aplica',
+}
+export const roleLabel = { admin: 'Administrador', analyst: 'Analista' }
+
+const actions: Record<string, string> = {
+  'auth.login': 'Entrou',
+  'auth.login_failed': 'Falha ao entrar',
+  'auth.logout': 'Saiu',
+  'auth.password_changed': 'Trocou a senha',
+  'user.created': 'Criou usuário',
+  'user.updated': 'Alterou usuário',
+  'network.allowed': 'Liberou rede',
+  'network.revoked': 'Removeu rede',
+  'target.authorized': 'Autorizou alvo',
+  'target.updated': 'Alterou alvo',
+  'scan.requested': 'Iniciou verificação',
+  'scan.cancelled': 'Cancelou verificação',
+  'finding.status': 'Mudou status de achado',
+}
+export const actionLabel = (action: string) => actions[action] ?? action
+
+const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+export const formatDate = (iso: string | null) => (iso ? dateTime.format(new Date(iso)) : '—')
+
+export function scoreTone(score: number): { text: string; label: string } {
+  if (score < 40) return { text: 'text-critical', label: 'Precisa de ação agora' }
+  if (score < 70) return { text: 'text-high', label: 'Precisa de atenção' }
+  if (score < 90) return { text: 'text-low', label: 'Bom, com ajustes a fazer' }
+  return { text: 'text-good', label: 'Muito bom' }
+}

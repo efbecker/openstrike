@@ -1,0 +1,144 @@
+export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info'
+export type FindingStatus = 'open' | 'in_progress' | 'resolved' | 'accepted'
+export type Verdict = 'useful' | 'false_positive' | 'wrong_fix'
+export type ScanStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
+export type Profile = 'quick' | 'web_full'
+export type Role = 'admin' | 'analyst'
+
+export interface UserRef {
+  id: string
+  name: string
+}
+export interface User extends UserRef {
+  email: string
+  role: Role
+  is_active: boolean
+  must_change_password: boolean
+  last_login_at: string | null
+}
+export interface Network {
+  id: string
+  cidr: string
+  description: string
+  created_at: string
+}
+export interface TargetRef {
+  id: string
+  name: string
+  address: string
+}
+export interface Target extends TargetRef {
+  include_subdomains: boolean
+  tags: string[]
+  is_active: boolean
+  authorization_note: string
+  authorized_by: UserRef | null
+  authorized_at: string
+  last_score: number | null
+  last_scan_id: string | null
+  last_scan_at: string | null
+}
+export interface Scan {
+  id: string
+  target: TargetRef
+  profile: Profile
+  status: ScanStatus
+  progress: number
+  current_step: string
+  score: number | null
+  error: string | null
+  requested_by: UserRef | null
+  queued_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+export interface LabelValue {
+  label: string
+  value: string
+}
+export interface ScanModule {
+  module: 'http' | 'tls'
+  status: 'completed' | 'partial' | 'failed' | 'skipped'
+  notes: string[]
+  facts: LabelValue[]
+}
+export interface Feedback {
+  verdict: Verdict
+  comment: string
+}
+export interface Finding {
+  id: string
+  occurrence_id: string
+  category: string
+  severity: Severity
+  title: string
+  description: string
+  why: string
+  recommendation: string
+  fixes: { label: string; code: string }[]
+  evidence: LabelValue[]
+  status: FindingStatus
+  first_seen_at: string
+  is_new: boolean
+  my_feedback: Feedback | null
+  feedback_counts: Partial<Record<Verdict, number>>
+}
+export interface Report extends Scan {
+  modules: ScanModule[]
+  findings: Finding[]
+  previous_score: number | null
+}
+export interface FindingEvent {
+  id: number
+  from_status: FindingStatus
+  to_status: FindingStatus
+  note: string
+  created_at: string
+  user: UserRef | null
+}
+export interface Dashboard {
+  score: number | null
+  targets_total: number
+  targets_scanned: number
+  severities: Record<Severity, number>
+  attention: Target[]
+  recent: Scan[]
+}
+export interface AuditEntry {
+  id: number
+  created_at: string
+  user_email: string | null
+  action: string
+  subject: string | null
+  ip: string | null
+  detail: Record<string, unknown>
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      headers: { 'X-OpenStrike': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(0, 'Sem conexão com o servidor. Confira a rede e tente de novo.')
+  }
+  if (response.status === 204) return undefined as T
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    const detail = typeof data?.detail === 'string' ? data.detail : null
+    throw new ApiError(response.status, detail ?? 'O servidor não conseguiu responder. Tente de novo em instantes.')
+  }
+  return data as T
+}

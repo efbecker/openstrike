@@ -1,0 +1,53 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Figtree Variable', system-ui, sans-serif;
+
+  --color-page: #f3f6f7;
+  --color-line: #dce4e6;
+  --color-ink: #1c2b30;
+  --color-soft: #546469;
+  --color-brand: #17645f;
+  --color-brand-dark: #0f4c48;
+  --color-brand-tint: #e2f0ee;
+
+  --color-critical: #a3213a;
+  --color-critical-tint: #fbe9ec;
+  --color-high: #a8480f;
+  --color-high-tint: #fdeee3;
+  --color-medium: #7d5a00;
+  --color-medium-tint: #fbf2d5;
+  --color-low: #2b5c94;
+  --color-low-tint: #e6eff9;
+  --color-info: #54616b;
+  --color-info-tint: #edf0f2;
+  --color-good: #256b3a;
+  --color-good-tint: #e4f3e8;
+}
+
+@layer base {
+  body {
+    @apply bg-page text-ink antialiased;
+  }
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -1,0 +1,32 @@
+[Unit]
+Description=OpenStrike: API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=openstrike
+Group=openstrike
+EnvironmentFile=/etc/openstrike/openstrike.env
+WorkingDirectory=/opt/openstrike
+ExecStart=/opt/openstrike/venv/bin/uvicorn openstrike.main:app --host 127.0.0.1 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header --timeout-graceful-shutdown 5
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
