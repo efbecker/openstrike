@@ -17,13 +17,13 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
     login.mutate()
   }
   return (
-    <main className="flex min-h-dvh flex-col justify-end bg-brand-dark sm:items-center sm:justify-center sm:px-6 sm:py-10 lg:items-start lg:px-[9vw]">
+    <main className="flex min-h-dvh flex-col justify-end bg-brand-tint sm:items-center sm:p-10 sm:landscape:items-start sm:landscape:justify-center sm:landscape:px-[9vw]">
       <picture>
-        <source media="(max-width: 639px)" srcSet={backgroundMobile} />
-        <img src={background} alt="" className="fixed inset-0 size-full object-cover" />
+        <source media="(max-width: 639px), (orientation: portrait)" srcSet={backgroundMobile} />
+        <img src={background} alt="" className="fixed inset-0 size-full object-cover portrait:object-[50%_22%]" />
       </picture>
-      {/* No celular o formulário fica embaixo, para a imagem aparecer em cima. */}
-      <div className="relative mt-24 w-full rounded-t-2xl bg-white px-5 pt-7 pb-8 shadow-2xl sm:mt-0 sm:max-w-md sm:rounded-2xl sm:p-9">
+      {/* No celular e no tablet em pé, o formulário fica embaixo, para a imagem aparecer em cima. */}
+      <div className="relative mt-24 w-full rounded-t-2xl bg-white px-5 pt-7 pb-8 shadow-xl shadow-brand-dark/15 sm:mt-0 sm:max-w-md sm:rounded-2xl sm:p-9">
         <img src="/favicon.svg" alt="" className="mb-5 size-11" />
         <h1 className="text-2xl font-bold tracking-tight">Entrar no OpenStrike</h1>
         <p className="mt-1 mb-7 text-soft">Verificação de segurança dos sistemas autorizados pelo NOC.</p>
