@@ -1,5 +1,7 @@
 """Módulo de portas. Usa o nmap para achar portas TCP abertas e identificar o serviço de cada uma.
 
+No perfil Discreto não há nmap: só uma lista curta de portas, por conexão TCP simples, uma de cada vez.
+
 Só detecta: o nmap roda sem root, por conexão TCP comum, com ritmo limitado, e nunca testa senhas nem falhas.
 Ele recebe sempre um IP já validado pelo NetGuard, com argumentos em lista.
 """
@@ -17,7 +19,7 @@ from dataclasses import dataclass
 from ..cves import from_service
 from ..netguard import Blocked, Unreachable
 from ..scope import url_host
-from .base import Detected, ModuleResult, Progress, ScanContext, Severity
+from .base import Detected, ModuleResult, Progress, ScanContext, Severity, Sign
 
 # Em partes, porque o nmap só informa o andamento quando roda em um terminal.
 ALL_PORTS = tuple(f"{start}-{min(start + 4095, 65535)}" for start in range(1, 65536, 4096))
@@ -34,6 +36,20 @@ _RECHECK_PACE = ("--max-rate", "50", "--max-retries", "1")
 RECHECK_ANSWERED = 20
 RECHECK_SILENT = 200
 SILENT = "silent"  # sem resposta, ou recusada por um firewall no caminho
+# Perfil Discreto: administração, bancos e infraestrutura que mais importam se estiverem abertos.
+LIGHT_PORTS = (
+    *(21, 22, 23, 80, 179, 443, 445, 1433, 1521, 2375, 3306, 3389, 5355, 5432, 5900),
+    *(5985, 6379, 8080, 8443, 9200, 10000, 11211, 27017),
+)
+LIGHT_MAX = 40  # contando as portas esperadas do alvo
+LIGHT_TIMEOUT = 3.0
+LIGHT_PAUSE = 1.0
+MANY_UNKNOWN = 3  # portas abertas que não se identificam e já servem de indício
+
+ALLOWLIST = (
+    "Atrás de um firewall ou IPS, o resultado só é completo se o cliente liberar o IP do OpenStrike. Qualquer "
+    "varredura ampla pode ser detectada, seja qual for a ferramenta, porque toca muitas portas."
+)
 _MISSING = "O nmap não está instalado no servidor. Rode o instalador do OpenStrike de novo."
 _UNKNOWN = ("", "unknown", "tcpwrapped")
 
@@ -101,6 +117,7 @@ class Service:
     product: str = ""
     version: str = ""
     extra: str = ""
+    asked: bool = True  # falso no perfil Discreto, que não tenta identificar o serviço
 
     @property
     def known(self) -> bool:
@@ -132,6 +149,63 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
     except (Unreachable, Blocked) as exc:
         return ModuleResult("ports", "failed", [str(exc)])
     ip = addresses[0]
+    result = await (_light_scan if ctx.light else _nmap_scan)(ctx, ip, progress)
+    if len(addresses) > 1 and result.status != "failed":
+        result.notes.append(f"{ctx.host} tem {len(addresses)} endereços IP. Só as portas de {ip} foram verificadas.")
+    return result
+
+
+async def _light_scan(ctx: ScanContext, ip: str, progress: Progress) -> ModuleResult:
+    started = time.monotonic()
+    ports, left_out = _light_ports(ctx)
+    states: dict[int, str] = {}
+    for done, port in enumerate(ports):
+        await progress(0.95 * done / len(ports), "Testando portas sensíveis, uma de cada vez")
+        states[port] = await _knock(ip, port)
+        await asyncio.sleep(LIGHT_PAUSE)
+    blocked = []
+    # Uma porta que já respondeu serve de controle: se ela se calou, o silêncio das outras não quer dizer nada.
+    control = next((port for port, state in states.items() if state != SILENT), None)
+    if control is not None and await _knock(ip, control) == SILENT:
+        blocked.append(Sign(f"Sinal de bloqueio: a porta {control} respondeu no início e se calou no fim."))
+    blocked += changed_ports(ctx.guard.accepted_ports(ip), states)
+    services = {port: Service(asked=False) for port in _open(states)}
+    result = analyze(ctx, ip, states, services, [s.text for s in blocked])
+    result.signs += blocked
+    labels = {"closed": "fechada (recusou a conexão)", SILENT: "filtrada (sem resposta)"}
+    result.facts += [(f"{port}/tcp", labels[state]) for port, state in sorted(states.items()) if state in labels]
+    result.notes.insert(0, summary(states, time.monotonic() - started))
+    result.notes.insert(
+        1,
+        "O perfil Discreto testa só uma lista curta de portas sensíveis. Uma porta aberta fora da lista não aparece "
+        "aqui: para procurar o inesperado, use o Completo ou o Infra.",
+    )
+    if left_out:
+        result.notes.append(f"Portas esperadas que ficaram fora do teste discreto: {', '.join(map(str, left_out))}.")
+    return result
+
+
+def _light_ports(ctx: ScanContext) -> tuple[list[int], list[int]]:
+    """As portas a testar e as esperadas que não couberam."""
+    chosen = {*LIGHT_PORTS, *(p for p in (ctx.http_port, ctx.https_port) if p)}
+    extra = sorted((ctx.expected_ports or frozenset()) - chosen)
+    room = max(0, LIGHT_MAX - len(chosen))
+    return sorted(chosen | set(extra[:room])), extra[room:]
+
+
+async def _knock(ip: str, port: int) -> str:
+    """Abre e fecha uma conexão TCP, sem enviar nada. O IP já passou pelo NetGuard."""
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(ip, port), LIGHT_TIMEOUT)
+    except ConnectionRefusedError:
+        return "closed"
+    except (OSError, TimeoutError):
+        return SILENT
+    writer.close()
+    return "open"
+
+
+async def _nmap_scan(ctx: ScanContext, ip: str, progress: Progress) -> ModuleResult:
     infra = ctx.profile == "infra"
     label = "Procurando portas abertas" + (" (todas as 65.535)" if infra else "")
     started = time.monotonic()
@@ -146,7 +220,8 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
             planned += int(found.find("scaninfo").get("numservices"))  # type: ignore[union-attr, arg-type]
     except NmapError as exc:
         return ModuleResult("ports", "failed", [str(exc)])
-    doubts = []
+    doubts: list[str] = []
+    blocked: list[Sign] = []
     if len(states) != planned:
         doubts.append(f"O nmap só deu resultado para {_number(len(states))} das {_number(planned)} portas.")
     if any(state != SILENT for state in states.values()):
@@ -156,9 +231,10 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
         except NmapError as exc:
             doubts.append(f"Não foi possível conferir se houve bloqueio. {exc}")
         else:
-            doubts += blocking_signs(states, again)
+            blocked += blocking_signs(states, again)
             # O que só respondeu agora também entra no resultado.
             states |= {port: state for port, state in again.items() if states[port] == SILENT}
+    blocked += changed_ports(ctx.guard.accepted_ports(ip), states)
     open_ports = _open(states)
 
     services: dict[int, Service] | None = {}
@@ -170,12 +246,13 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
             services = _services(await _nmap(["-sV", "--version-light", "-p", wanted], ip, VERSION_TIMEOUT))
         except NmapError as exc:
             services, problem = None, str(exc)
-    result = analyze(ctx, ip, states, services, doubts)
+    result = analyze(ctx, ip, states, services, [*doubts, *(s.text for s in blocked)])
+    result.signs += blocked
     result.notes.insert(0, summary(states, time.monotonic() - started))
     if problem:
         result.partial(f"As portas foram encontradas, mas os serviços não foram identificados. {problem}")
-    if len(addresses) > 1:
-        result.notes.append(f"{ctx.host} tem {len(addresses)} endereços IP. Só as portas de {ip} foram verificadas.")
+    if SILENT in states.values():
+        result.notes.append(ALLOWLIST)
     return result
 
 
@@ -199,11 +276,15 @@ def analyze(
             "bloqueando o OpenStrike."
         )
         return result
-    if len(open_ports) > MAX_OPEN:
-        result.partial(
+    # Na lista curta, quase tudo aberto ao mesmo tempo já não é um servidor comum.
+    everywhere = ctx.light and len(states.keys() & open_ports & set(LIGHT_PORTS)) > len(LIGHT_PORTS) * 0.8
+    if everywhere or len(open_ports) > MAX_OPEN:
+        sign = Sign(
             f"{len(open_ports)} portas aceitaram conexão. Isso costuma ser um firewall ou proteção contra ataques "
             "respondendo no lugar do servidor, então as portas não foram avaliadas."
         )
+        result.partial(sign.text)
+        result.signs.append(sign)
         return result
 
     expected = None
@@ -223,19 +304,37 @@ def analyze(
             result.findings.append(_unexpected_finding(ip, port, service, public))
     if expected is None and open_ports:
         result.findings.append(_not_reviewed(open_ports))
-    if ctx.expected_ports and (missing := sorted(ctx.expected_ports - set(open_ports))):
-        # As portas esperadas entram sempre na lista testada, então faltar aqui é um resultado de verdade.
+    # No Completo e no Infra, as portas esperadas entram sempre na lista testada. No Discreto, algumas podem não caber.
+    looked_for = ctx.expected_ports or frozenset()
+    if ctx.light:
+        looked_for &= states.keys()
+    if missing := sorted(looked_for - set(open_ports)):
         result.facts.append(("Esperadas, mas não abertas", ", ".join(map(str, missing))))
 
     if services is None:
         return result
     if open_ports and not services:
+        stopped = Sign(
+            "O servidor parou de responder durante a verificação. Um firewall pode ter bloqueado o OpenStrike."
+        )
+        result.signs.append(stopped)
         if not doubts:
-            result.partial(
-                "O servidor parou de responder durante a verificação. Um firewall pode ter bloqueado o OpenStrike."
-            )
+            result.partial(stopped.text)
         return result
-    if not doubts:
+    unknown = sum(s.asked and not s.known for s in services.values())
+    if unknown >= MANY_UNKNOWN and unknown * 2 >= len(services):
+        result.signs.append(
+            Sign(f"{unknown} de {len(services)} portas abertas não identificaram o próprio serviço.", sure=False)
+        )
+    if doubts:
+        return result
+    if ctx.light:
+        # Só conclui sobre as portas da lista curta.
+        result.closed_ports = frozenset(states).difference(open_ports)
+        result.cleared = {f"{check}:{port}" for check in CHECKS for port in result.closed_ports}
+        if expected is not None:
+            result.evaluated.add("ports.not_reviewed")
+    else:
         result.evaluated |= CHECKS
         result.closed_ports = frozenset(states).difference(open_ports)
     return result
@@ -265,15 +364,24 @@ def _sample(states: dict[int, str]) -> str:
     return ",".join(map(str, sorted(chosen)))
 
 
-def blocking_signs(before: dict[int, str], again: dict[int, str]) -> list[str]:
+def changed_ports(accepted: set[int], states: dict[int, str]) -> list[Sign]:
+    """Portas que aceitaram conexão nos módulos anteriores e agora não aceitam mais."""
+    changed = sorted(port for port in accepted if states.get(port, "open") != "open")
+    return [Sign(f"A porta {port} aceitou conexão no começo da verificação e depois parou.") for port in changed]
+
+
+def blocking_signs(before: dict[int, str], again: dict[int, str]) -> list[Sign]:
     """Compara a varredura com a conferência feita logo depois, em ritmo lento."""
     signs = []
     answered = [port for port in again if before[port] != SILENT]
     lost = [port for port in answered if again[port] == SILENT]
     if lost and len(lost) * 2 >= len(answered):
         signs.append(
-            f"Sinal de bloqueio: {len(lost)} de {len(answered)} portas que tinham respondido pararam de responder. Um "
-            "firewall pode ter bloqueado o OpenStrike no meio, e pode haver portas abertas que não aparecem aqui."
+            Sign(
+                f"Sinal de bloqueio: {len(lost)} de {len(answered)} portas que tinham respondido pararam de "
+                "responder. Um firewall pode ter bloqueado o OpenStrike no meio, e pode haver portas abertas que não "
+                "aparecem aqui."
+            )
         )
     silent = [port for port in again if before[port] == SILENT]
     late = [port for port in silent if again[port] != SILENT]
@@ -281,9 +389,12 @@ def blocking_signs(before: dict[int, str], again: dict[int, str]) -> list[str]:
     # Uma só pode ser perda comum de rede. E, se todas foram testadas de novo, não ficou nenhuma dúvida.
     if len(late) > 1 and not everything_rechecked:
         signs.append(
-            f"Sinal de bloqueio: {len(late)} de {len(silent)} portas sem resposta responderam na segunda tentativa, "
-            "mais lenta. Um firewall pode estar limitando as conexões ou a rede pode estar perdendo pacotes, e pode "
-            "haver portas abertas que não aparecem aqui."
+            Sign(
+                f"Sinal de bloqueio: {len(late)} de {len(silent)} portas sem resposta responderam na segunda "
+                "tentativa, mais lenta. Um firewall pode estar limitando as conexões ou a rede pode estar perdendo "
+                "pacotes, e pode haver portas abertas que não aparecem aqui.",
+                sure=False,
+            )
         )
     return signs
 
@@ -292,7 +403,7 @@ def _describe(service: Service, expected: bool | None) -> str:
     if service.known:
         text = f"{service.name}, {service.software}" if service.software else service.name
     else:
-        text = "aberta, mas o serviço não se identificou"
+        text = "aberta, mas o serviço não se identificou" if service.asked else "aberta"
     return text + {None: "", True: " (esperada)", False: " (fora da lista de esperadas)"}[expected]
 
 
@@ -303,7 +414,8 @@ def _evidence(ip: str, port: int, service: Service) -> list[tuple[str, str]]:
         if service.software:
             items.append(("Software informado", service.software))
     else:
-        items.append(("Serviço identificado", "Não respondeu à identificação"))
+        answer = "Não respondeu à identificação" if service.asked else "O perfil Discreto não faz essa identificação"
+        items.append(("Serviço identificado", answer))
     return items
 
 
@@ -313,7 +425,8 @@ def _risky_finding(risky: Risky, ip: str, port: int, service: Service, public: b
         evidence.append(("Na lista de portas esperadas", "Sim" if expected else "Não"))
     description = f"A porta {port} aceitou conexão a partir do servidor do OpenStrike."
     if not service.known:
-        description += f" O serviço não se identificou. {risky.label} foi deduzido pelo número da porta."
+        reason = "O serviço não se identificou." if service.asked else "O perfil Discreto não identifica o serviço."
+        description += f" {reason} {risky.label} foi deduzido pelo número da porta."
     return Detected(
         risky.check_id,
         risky.public if public else risky.internal,
@@ -321,6 +434,7 @@ def _risky_finding(risky: Risky, ip: str, port: int, service: Service, public: b
         evidence,
         title=f"{risky.label}: porta {port} aberta {'para a internet' if public else 'na rede interna'}",
         discriminator=str(port),
+        tentative=not service.known,
     )
 
 
@@ -332,6 +446,7 @@ def _unexpected_finding(ip: str, port: int, service: Service, public: bool) -> D
         _evidence(ip, port, service),
         title=f"Porta {port} aberta fora do esperado",
         discriminator=str(port),
+        tentative=not service.known,
     )
 
 

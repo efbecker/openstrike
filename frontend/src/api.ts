@@ -2,7 +2,7 @@ export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info'
 export type FindingStatus = 'open' | 'in_progress' | 'resolved' | 'accepted'
 export type Verdict = 'useful' | 'false_positive' | 'wrong_fix'
 export type ScanStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
-export type Profile = 'quick' | 'web_full' | 'infra'
+export type Profile = 'quick' | 'discreet' | 'web_full' | 'infra'
 export type Role = 'admin' | 'analyst'
 
 export interface UserRef {
@@ -48,6 +48,8 @@ export interface Scan {
   current_step: string
   score: number | null
   error: string | null
+  /** Sinais de firewall ou IPS no caminho. Com algum, o resultado não é confiável e não há score. */
+  interference: string[]
   requested_by: UserRef | null
   queued_at: string
   started_at: string | null

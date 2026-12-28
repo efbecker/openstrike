@@ -3,17 +3,19 @@
 import asyncio
 import re
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import urljoin, urlsplit
 
 from ..catalog import cwe
 from ..cves import read_banner
 from ..netguard import Blocked, Unreachable
 from ..scope import InvalidAddress, is_ip, normalize_host, url_host
-from .base import Detected, ModuleResult, Progress, ScanContext, Severity
+from .base import TLS_CUT, Detected, ModuleResult, Progress, ScanContext, Severity, Sign
 from .client import GuardedClient, Response, build_url
 
 _MAX_REDIRECTS = 5
+_REFUSALS = (403, 406, 429, 503)  # como um firewall de aplicação costuma barrar
+MANY_SILENT = 5
 _PROBE_ORIGIN = "https://openstrike-cors.invalid"
 _SESSION_COOKIE = re.compile(r"sess|sid|auth|token|jwt|login|remember", re.I)
 _CSRF_COOKIE = re.compile(r"xsrf|csrf", re.I)
@@ -125,10 +127,15 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
 
         if isinstance(plain_error, Blocked) or isinstance(secure_error, Blocked):
             return ModuleResult("http", "failed", [str(plain_error or secure_error)])
+        # HTTPS cortado no meio costuma ser um firewall. Aí a resposta por HTTP também pode ser dele.
+        cut = isinstance(secure_error, Unreachable) and secure_error.cut
+        if cut:
+            result.signs.append(Sign(TLS_CUT.format(port=ctx.https_port)))
         main = secure or plain
         if main is None:
             errors = dict.fromkeys(str(e) for e in (secure_error, plain_error) if e)
-            return ModuleResult("http", "skipped" if ctx.web_optional else "failed", list(errors))
+            status = "skipped" if ctx.web_optional else "failed"
+            return ModuleResult("http", status, list(errors), signs=result.signs)
 
         _check_https(ctx, result, plain, secure, secure_error)
         redirect = _https_redirect(ctx, plain, plain_error)
@@ -150,11 +157,39 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
         await progress(0.45, "Verificando métodos HTTP")
         await _check_methods(client, result, origin)
         await progress(0.6, "Procurando arquivos expostos")
-        await _check_exposed(client, ctx, result, origin)
+        silent, tried = await _check_exposed(client, ctx, result, origin)
         if ctx.full:
             await progress(0.85, "Verificando listagem de diretórios")
-            await _check_listing(client, result, origin)
+            more_silent, more_tried = await _check_listing(client, result, origin)
+            silent, tried = silent + more_silent, tried + more_tried
+        if silent > 1 and silent * 2 >= tried:
+            text = f"{silent} de {tried} endereços testados no site não responderam, embora a página inicial responda."
+            result.signs.append(Sign(text, sure=silent >= MANY_SILENT))
+        await _check_still_answers(client, result, main.responses[0])
+    if cut:
+        result.software = []
+        # O conteúdo de um arquivo exposto se prova sozinho. O resto depende de quem respondeu.
+        result.findings = [
+            f if f.check_id == "http.exposed_file" else replace(f, tentative=True) for f in result.findings
+        ]
     return result
+
+
+async def _check_still_answers(client: GuardedClient, result: ModuleResult, first: Response) -> None:
+    """Repete o primeiro acesso no fim. Se a resposta mudou, algo reagiu à verificação."""
+    if first.status >= 400:
+        return
+    try:
+        again = await client.request("GET", first.url, {"Origin": _PROBE_ORIGIN})
+    except (Unreachable, Blocked):
+        change = "no fim não respondeu mais"
+    else:
+        if again.status not in _REFUSALS:
+            return
+        change = f"no fim respondeu HTTP {again.status}"
+    text = f"O site respondeu HTTP {first.status} no início da verificação e {change}."
+    result.partial(text)
+    result.signs.append(Sign(text))
 
 
 async def _open(
@@ -528,7 +563,8 @@ _EXPOSURES = (
 )  # fmt: skip
 
 
-async def _check_exposed(client: GuardedClient, ctx: ScanContext, result: ModuleResult, base: str) -> None:
+async def _check_exposed(client: GuardedClient, ctx: ScanContext, result: ModuleResult, base: str) -> tuple[int, int]:
+    """Devolve quantos endereços não responderam e quantos foram testados."""
     items = [e for e in _EXPOSURES if ctx.full or e.quick]
 
     async def probe(item: Exposure) -> Detected | None:
@@ -560,9 +596,10 @@ async def _check_exposed(client: GuardedClient, ctx: ScanContext, result: Module
     elif ctx.full:
         # O perfil rápido testa só parte da lista, então não pode concluir que o resto sumiu.
         result.evaluated.add("http.exposed_file")
+    return failures, len(items)
 
 
-async def _check_listing(client: GuardedClient, result: ModuleResult, base: str) -> None:
+async def _check_listing(client: GuardedClient, result: ModuleResult, base: str) -> tuple[int, int]:
     paths = ("/", "/uploads/", "/backup/", "/files/", "/images/", "/assets/")
 
     async def probe(path: str) -> str | None:
@@ -587,6 +624,7 @@ async def _check_listing(client: GuardedClient, result: ModuleResult, base: str)
             if found
             else None,
         )
+    return failures, len(paths)
 
 
 def _raise_unexpected(outcomes: list) -> int:

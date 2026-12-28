@@ -154,7 +154,7 @@ class TargetOut(TargetRef):
 
 class ScanCreateIn(In):
     target_id: UUID
-    profile: Literal["quick", "web_full", "infra"]
+    profile: Literal["quick", "discreet", "web_full", "infra"]
     authorization_confirmed: Literal[True]
     use_ai: bool = False
 
@@ -168,6 +168,7 @@ class ScanOut(Out):
     current_step: str
     score: int | None
     error: str | None
+    interference: list[str]
     requested_by: UserRef | None
     queued_at: datetime
     started_at: datetime | None

@@ -1,5 +1,5 @@
 import type { Analysis, Cve, Finding, FindingReview, Report, ScanModule, Severity } from '../api'
-import { assessmentLabel, cveCertainty, cveScore, cveUrl, formatDate, formatDuration, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel, statusLabel } from '../labels'
+import { assessmentLabel, cveCertainty, cveScore, cveUrl, formatDate, formatDuration, interferenceText, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel, statusLabel } from '../labels'
 
 /**
  * O relatório que vai para o cliente. Fica de fora o que é só da equipe: quem pediu a verificação, avaliações, comentários,
@@ -10,6 +10,7 @@ export function ClientReport({ report, analysis }: { report: Report; analysis: A
   const result = analysis?.result
   const duration = formatDuration(report.started_at, report.finished_at)
   const incomplete = modules.some((m) => m.status === 'partial' || m.status === 'failed')
+  const unreliable = report.interference.length > 0
   const numbers = new Map(findings.map((f, index) => [f.occurrence_id, index + 1]))
   const titles = new Map(findings.map((f) => [f.occurrence_id, f.title]))
   const related = (ids: string[]) =>
@@ -44,6 +45,20 @@ export function ClientReport({ report, analysis }: { report: Report; analysis: A
       </header>
 
       <main className="wrap">
+        {unreliable && (
+          <section className="card warning">
+            <h2>{interferenceText.title}</h2>
+            <p>{interferenceText.body}</p>
+            <p className="strong">{interferenceText.action}</p>
+            <h3>O que indicou isso</h3>
+            <ul>
+              {report.interference.map((sign) => (
+                <li key={sign}>{sign}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="card overview">
           <div>
             <h2>Score</h2>
@@ -52,6 +67,7 @@ export function ClientReport({ report, analysis }: { report: Report; analysis: A
               <small>/100</small>
             </p>
             {score !== null && <p className="strong">{incomplete ? 'Resultado parcial' : scoreTone(score).label}</p>}
+            {unreliable && <p className="strong">Resultado não confiável</p>}
           </div>
           <div>
             <h2>{findings.length === 0 ? 'Nenhum problema encontrado' : findings.length === 1 ? '1 ponto encontrado' : `${findings.length} pontos encontrados`}</h2>
@@ -70,7 +86,9 @@ export function ClientReport({ report, analysis }: { report: Report; analysis: A
               </ul>
             )}
             <p className="soft">
-              {incomplete
+              {unreliable
+                ? 'Este resultado não serve para avaliar a segurança do servidor. Veja o aviso acima.'
+                : incomplete
                 ? 'Parte da verificação não terminou, então podem existir problemas que não aparecem aqui. Veja o que ficou de fora no fim do relatório.'
                 : findings.length === 0
                   ? 'As checagens deste perfil passaram. Verifique de novo depois de mudanças no servidor.'

@@ -63,6 +63,7 @@ Para instalar a partir de uma cópia local do código, use `sudo ./deploy/instal
 | Perfil | Portas TCP testadas |
 | --- | --- |
 | Rápido | Nenhuma |
+| Discreto | 23 portas sensíveis (administração, bancos e infraestrutura) e as esperadas, até 40 no total, uma de cada vez e sem nmap |
 | Completo | As 1.000 mais comuns, mais as de maior risco, as esperadas e as que já apareceram antes |
 | Infra | Todas as 65.535 |
 
@@ -70,6 +71,9 @@ Para instalar a partir de uma cópia local do código, use `sudo ./deploy/instal
 - **Portas esperadas:** em **Alvos**, use o botão **Portas**. Um serviço de risco, como um banco de dados, continua no relatório mesmo que a porta esteja na lista. Para manter assim, marque como risco aceito.
 - **Contagem:** o relatório mostra quantas portas foram testadas, em quanto tempo, e quantas estavam abertas, fechadas ou sem resposta. Muitas sem resposta é normal quando há um firewall.
 - **Sinal de bloqueio:** no fim, uma amostra é testada de novo, mais devagar. Se o resultado mudar, o relatório avisa, fica parcial e nenhuma porta é dada como fechada. Libere o IP do OpenStrike no firewall do cliente e repita.
+- **Discreto:** cada porta aparece como aberta, fechada (recusou) ou filtrada (sem resposta). Ele raramente dispara um alerta, mas não acha portas fora da lista. Para procurar o inesperado, use o Completo ou o Infra.
+- **Firewall ou IPS na frente:** qualquer varredura ampla pode ser detectada, seja qual for a ferramenta, porque toca muitas portas. Para um resultado fiel no Completo e no Infra, o cliente precisa liberar o IP do OpenStrike.
+- **Resultado não confiável:** se o TLS é cortado no meio, se o site ou as portas param de responder, ou se quase tudo parece aberto, o relatório avisa que provavelmente há um firewall, não dá score e não marca nada como resolvido.
 - **CDN ou proxy:** se o domínio passa por Cloudflare ou parecido, as portas são as do proxy. Cadastre o IP do servidor como alvo.
 - **O que não cobre:** UDP e falhas dos serviços encontrados. O resultado vale para quem acessa a partir do servidor do OpenStrike.
 

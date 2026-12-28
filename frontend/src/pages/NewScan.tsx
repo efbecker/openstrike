@@ -13,6 +13,11 @@ const profiles: { id: Profile; time: string; text: string }[] = [
     text: 'Cabeçalhos, cookies, CORS, HTTPS, certificado, protocolos e cifras TLS, e os arquivos expostos mais graves.',
   },
   {
+    id: 'discreet',
+    time: 'De 1 a 3 minutos',
+    text: 'Tudo do Rápido, mais 23 portas sensíveis e as esperadas do alvo, testadas devagar, uma de cada vez. Raramente dispara o firewall, mas não acha portas fora da lista.',
+  },
+  {
     id: 'web_full',
     time: 'Alguns minutos',
     text: 'Tudo do Rápido, mais backups e configurações expostos, listagem de pastas, falhas conhecidas de TLS e as 1.000 portas TCP mais comuns.',
@@ -76,7 +81,7 @@ export function NewScan() {
           </div>
           <fieldset>
             <legend className="mb-1.5 text-sm font-semibold">Profundidade</legend>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               {profiles.map((p) => (
                 <label
                   key={p.id}
@@ -107,9 +112,9 @@ export function NewScan() {
               </p>
             )
           )}
-          {profile !== 'quick' && (
+          {(profile === 'web_full' || profile === 'infra') && (
             <p className="text-sm text-soft">
-              A verificação de portas pode gerar alertas no firewall do cliente ou no provedor. Avise os responsáveis antes de começar.
+              Testar muitas portas pode gerar alertas ou bloqueio no firewall do cliente ou no provedor, seja qual for a ferramenta. Avise os responsáveis e, se houver firewall ou IPS, peça para liberarem o IP do OpenStrike antes de começar.
             </p>
           )}
           <Check required checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)}>

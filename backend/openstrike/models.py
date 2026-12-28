@@ -27,7 +27,7 @@ from sqlalchemy.dialects.postgresql import CIDR, INET, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 ROLES = ("admin", "analyst")
-PROFILES = ("quick", "web_full", "infra")
+PROFILES = ("quick", "discreet", "web_full", "infra")
 SCAN_STATUSES = ("queued", "running", "completed", "failed", "cancelled")
 MODULE_STATUSES = ("completed", "partial", "failed", "skipped")
 SEVERITIES = ("critical", "high", "medium", "low", "info")
@@ -154,6 +154,8 @@ class Scan(Base):
     current_step: Mapped[str] = mapped_column(String(200), default="Na fila")
     score: Mapped[int | None]
     error: Mapped[str | None] = mapped_column(Text)
+    # Sinais de firewall ou IPS no caminho. Com algum, o resultado não é confiável e não há score.
+    interference: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'"), default=list)
     requested_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     authorization_confirmed_at: Mapped[datetime]
     cancel_requested: Mapped[bool] = mapped_column(server_default=text("false"), default=False)

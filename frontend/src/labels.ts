@@ -32,13 +32,18 @@ export const scanStatusLabel: Record<ScanStatus, string> = {
   failed: 'Falhou',
   cancelled: 'Cancelada',
 }
-export const profileLabel: Record<Profile, string> = { quick: 'Rápido', web_full: 'Completo', infra: 'Infra' }
+export const profileLabel: Record<Profile, string> = { quick: 'Rápido', discreet: 'Discreto', web_full: 'Completo', infra: 'Infra' }
 export const moduleLabel: Record<ScanModule['module'], string> = { http: 'Web e HTTP', tls: 'TLS e certificado', ports: 'Portas e serviços', cves: 'Falhas conhecidas (CVE)' }
 export const moduleStatusLabel: Record<ScanModule['status'], string> = {
   completed: 'Verificado',
   partial: 'Verificado em parte',
   failed: 'Não verificado',
   skipped: 'Não se aplica',
+}
+export const interferenceText = {
+  title: 'Resultado não confiável: provavelmente há um firewall na frente',
+  body: 'Um firewall ou IPS parece ter respondido no lugar do servidor ou bloqueado o OpenStrike. Por isso não há score, e o que não aparece aqui não pode ser considerado seguro.',
+  action: 'Para uma visão completa, o cliente deve liberar o IP do OpenStrike no firewall e no IPS. Depois, repita a verificação.',
 }
 export const cveUrl = (cve: Cve) => `https://nvd.nist.gov/vuln/detail/${cve.id}`
 export const cveCertainty = (cve: Cve) => (cve.confirmed ? 'Confirmada por teste' : 'Possível')

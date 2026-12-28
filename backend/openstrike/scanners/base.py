@@ -44,6 +44,19 @@ class Detected:
     discriminator: str = ""
     cves: tuple[Cve, ...] = ()
     references: tuple[Reference, ...] = ()  # somadas às do catálogo
+    # Pode ter vindo de um firewall no caminho. Só vira achado se não houver sinal de interferência.
+    tentative: bool = False
+
+
+@dataclass(frozen=True)
+class Sign:
+    """Indício de que um firewall ou IPS respondeu no lugar do alvo. `sure` falso: sozinho, não basta para avisar."""
+
+    text: str
+    sure: bool = True
+
+
+TLS_CUT = "A porta {port} aceita conexão, mas ela cai ou se cala antes de completar o TLS."
 
 
 @dataclass
@@ -60,6 +73,7 @@ class ModuleResult:
     software: list[Software] = field(default_factory=list)
     # Portas que com certeza não estão mais abertas no alvo.
     closed_ports: frozenset[int] = frozenset()
+    signs: list[Sign] = field(default_factory=list)
 
     def partial(self, note: str) -> None:
         self.status = "partial"
@@ -89,7 +103,12 @@ class ScanContext:
 
     @property
     def full(self) -> bool:
-        return self.profile != "quick"
+        return self.profile not in ("quick", "discreet")
+
+    @property
+    def light(self) -> bool:
+        """Perfil Discreto: testa poucas portas, uma de cada vez e sem nmap."""
+        return self.profile == "discreet"
 
     @property
     def web_optional(self) -> bool:

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleAlert, CircleCheck, CircleMinus } from 'lucide-react'
+import { CircleAlert, CircleCheck, CircleMinus, ShieldAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { api, type Report, type Scan, type ScanModule, type Severity } from '../api'
@@ -7,7 +7,7 @@ import { AnalysisPanel } from '../components/AnalysisPanel'
 import { DownloadReport } from '../components/DownloadReport'
 import { FindingCard } from '../components/FindingCard'
 import { Button, ButtonLink, Empty, ErrorText, Loading, PageTitle, Panel, Score, SeverityBadge } from '../components/ui'
-import { formatDate, formatDuration, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel } from '../labels'
+import { formatDate, formatDuration, interferenceText, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel } from '../labels'
 import { useUser } from '../session'
 
 const isAnalyzing = (report: Report) => report.analysis?.status === 'queued' || report.analysis?.status === 'running'
@@ -33,6 +33,7 @@ export function ReportPage() {
         {report.requested_by && `, por ${report.requested_by.name}`}
         {duration && `. Durou ${duration}`}
       </PageTitle>
+      {!isActive(report) && report.interference.length > 0 && <Interference signs={report.interference} />}
       {isActive(report) ? (
         <LiveProgress report={report} />
       ) : report.status === 'completed' ? (
@@ -45,6 +46,25 @@ export function ReportPage() {
         </Panel>
       )}
     </>
+  )
+}
+
+function Interference({ signs }: { signs: string[] }) {
+  return (
+    <section aria-label="Aviso de firewall" className="mb-6 flex gap-3 rounded-xl border border-medium/40 bg-medium-tint p-5">
+      <ShieldAlert className="mt-0.5 size-6 shrink-0 text-medium" aria-hidden />
+      <div className="min-w-0">
+        <h2 className="font-bold">{interferenceText.title}</h2>
+        <p className="mt-1">{interferenceText.body}</p>
+        <p className="mt-2 font-semibold">{interferenceText.action}</p>
+        <p className="mt-3 text-sm font-semibold">O que indicou isso:</p>
+        <ul className="mt-1 list-disc space-y-1 pl-5 text-sm break-words">
+          {signs.map((sign) => (
+            <li key={sign}>{sign}</li>
+          ))}
+        </ul>
+      </div>
+    </section>
   )
 }
 
@@ -112,6 +132,7 @@ function Results({ report }: { report: Report }) {
   const [shown, setShown] = useState<{ id: string } | null>(null)
   const groups = SEVERITIES.map((severity) => ({ severity, items: report.findings.filter((f) => f.severity === severity) }))
   const incomplete = report.modules.some((m) => m.status === 'partial' || m.status === 'failed')
+  const unreliable = report.interference.length > 0
   const change = report.score !== null && report.previous_score !== null ? report.score - report.previous_score : null
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[18rem_1fr]">
@@ -122,7 +143,8 @@ function Results({ report }: { report: Report }) {
             <Score value={report.score} size="lg" />
           </p>
           {report.score !== null && <p className="mt-2 font-semibold">{incomplete ? 'Resultado parcial' : scoreTone(report.score).label}</p>}
-          {incomplete && <p className="mt-1 text-sm text-soft">Parte da verificação não terminou, então o score real pode ser menor.</p>}
+          {unreliable && <p className="mt-2 font-semibold">Resultado não confiável</p>}
+          {incomplete && !unreliable && <p className="mt-1 text-sm text-soft">Parte da verificação não terminou, então o score real pode ser menor.</p>}
           {change !== null && (
             <p className="mt-1 text-sm text-soft">
               {change === 0 ? 'Igual à verificação anterior.' : `${Math.abs(change)} ${Math.abs(change) === 1 ? 'ponto' : 'pontos'} ${change > 0 ? 'a mais' : 'a menos'} que na anterior.`}
@@ -150,7 +172,7 @@ function Results({ report }: { report: Report }) {
         {report.findings.length === 0 ? (
           <Panel>
             <Empty title="Nenhum problema encontrado">
-              {incomplete ? 'Mas parte da verificação não terminou. Veja os detalhes ao lado e tente de novo.' : 'As checagens deste perfil passaram. Verifique de novo depois de mudanças no servidor.'}
+              {unreliable ? 'Mas o resultado não é confiável. Veja o aviso acima.' : incomplete ? 'Mas parte da verificação não terminou. Veja os detalhes ao lado e tente de novo.' : 'As checagens deste perfil passaram. Verifique de novo depois de mudanças no servidor.'}
             </Empty>
           </Panel>
         ) : (

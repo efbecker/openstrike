@@ -2,7 +2,7 @@
 
 import hashlib
 from collections.abc import Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, select
@@ -31,8 +31,28 @@ def _pairs(items: Sequence[tuple[str, str]]) -> list[dict]:
     return [{"label": _clean(label), "value": _clean(value)} for label, value in items]
 
 
+def interference(modules: Sequence[ModuleResult]) -> list[str]:
+    """Sinais de que um firewall ou IPS atrapalhou a verificação. Vazio se não há o bastante para avisar."""
+    signs = list(dict.fromkeys(s for m in modules for s in m.signs))
+    enough = any(s.sure for s in signs) or len(signs) > 1
+    return [_clean(s.text) for s in signs] if enough else []
+
+
+def _distrust(module: ModuleResult) -> ModuleResult:
+    """O que veio do firewall não diz nada sobre o servidor: não gera achado nem resolve os anteriores."""
+    kept = [f for f in module.findings if not f.tentative]
+    notes = module.notes
+    if removed := len(module.findings) - len(kept):
+        what = "1 possível problema ficou" if removed == 1 else f"{removed} possíveis problemas ficaram"
+        notes = [*notes, f"{what} fora dos achados, porque a resposta pode ter vindo do firewall."]
+    return replace(module, findings=kept, notes=notes, evaluated=set(), cleared=set())
+
+
 async def save_results(db: AsyncSession, scan: Scan, modules: list[ModuleResult]) -> None:
     now = datetime.now(UTC)
+    scan.interference = interference(modules)
+    if scan.interference:
+        modules = [_distrust(m) for m in modules]
     # Uma tentativa anterior interrompida nunca chega a gravar, mas o delete deixa a função repetível.
     await db.execute(delete(ScanModule).where(ScanModule.scan_id == scan.id))
     for position, module in enumerate(modules):
@@ -103,7 +123,7 @@ async def save_results(db: AsyncSession, scan: Scan, modules: list[ModuleResult]
         if gone and finding.status in ("open", "in_progress"):
             _change(db, finding, "resolved", "O problema não apareceu mais nesta verificação.")
 
-    scan.score = score(f.severity for f in detected.values())
+    scan.score = None if scan.interference else score(f.severity for f in detected.values())
     scan.status = "completed"
     scan.progress = 100
     scan.current_step = "Concluído"

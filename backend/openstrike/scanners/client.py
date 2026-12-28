@@ -46,7 +46,7 @@ def build_url(scheme: str, host: str, port: int, path: str) -> str:
     return f"{scheme}://{url_host(host)}{'' if port == default else f':{port}'}{path}"
 
 
-def _permissive_tls() -> ssl.SSLContext:
+def permissive_tls() -> ssl.SSLContext:
     # A validade do certificado é avaliada no módulo TLS. Aqui aceitamos qualquer servidor, até os antigos,
     # para conseguir auditar os cabeçalhos. Nenhuma credencial é enviada.
     context = ssl.create_default_context()
@@ -58,12 +58,25 @@ def _permissive_tls() -> ssl.SSLContext:
     return context
 
 
+# Fim inesperado ou espera por dados que não chegaram. Os outros erros de SSL são uma resposta do servidor.
+_NO_ANSWER = (ssl.SSLEOFError, ssl.SSLWantReadError, ssl.SSLWantWriteError)
+
+
+def was_cut(exc: BaseException | None) -> bool:
+    """A conexão caiu ou se calou durante o TLS. Falso se o servidor respondeu algo, mesmo que não seja TLS."""
+    while exc is not None:
+        if isinstance(exc, ssl.SSLError) and not isinstance(exc, _NO_ANSWER):
+            return False
+        exc = exc.__cause__ or exc.__context__
+    return True
+
+
 class GuardedClient:
     def __init__(self, guard: NetGuard) -> None:
         self._guard = guard
         self._slots = asyncio.Semaphore(3)  # ritmo leve para não sobrecarregar o alvo
         self._http = httpx.AsyncClient(
-            verify=_permissive_tls(),
+            verify=permissive_tls(),
             trust_env=False,
             follow_redirects=False,
             timeout=httpx.Timeout(10.0),
@@ -116,7 +129,12 @@ class GuardedClient:
                     finally:
                         await response.aclose()
             except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, ssl.SSLError) as exc:
-                raise Unreachable(f"Falha ao acessar {url}: {str(exc) or 'tempo esgotado'}") from exc
+                cut = (
+                    parts.scheme == "https"
+                    and isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+                    and was_cut(exc)
+                )
+                raise Unreachable(f"Falha ao acessar {url}: {str(exc) or 'tempo esgotado'}", cut=cut) from exc
         return Response(
             url=url,
             status=response.status_code,

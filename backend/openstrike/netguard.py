@@ -38,11 +38,15 @@ class Blocked(Exception):
 
 
 class Unreachable(Exception):
-    """Não foi possível conectar. `refused` indica porta fechada, e não uma falha passageira."""
+    """Não foi possível conectar. `refused` indica porta fechada, e não uma falha passageira.
 
-    def __init__(self, message: str, *, refused: bool = False) -> None:
+    `cut`: a porta aceitou a conexão, mas ela caiu ou se calou antes de completar o TLS.
+    """
+
+    def __init__(self, message: str, *, refused: bool = False, cut: bool = False) -> None:
         super().__init__(message)
         self.refused = refused
+        self.cut = cut
 
 
 def _embedded_ipv4(ip: IPAddress) -> ipaddress.IPv4Address | None:
@@ -121,6 +125,10 @@ class NetGuard:
                 f"{host} aponta para {found}, uma faixa interna ou reservada que nenhum administrador liberou."
             )
         return [str(ip) for ip in allowed]
+
+    def accepted_ports(self, ip: str) -> set[int]:
+        """Portas deste IP que já aceitaram conexão neste scan."""
+        return {port for (_, port), pinned in self._pinned.items() if pinned == ip}
 
     async def connect_ip(self, host: str, port: int) -> str:
         """Primeiro IP permitido que aceita conexão. Fica fixo até o fim do scan."""

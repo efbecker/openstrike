@@ -19,9 +19,11 @@ from cryptography.x509.oid import ExtensionOID, NameOID
 
 from ..netguard import Blocked, Unreachable
 from ..scope import is_ip, url_host
-from .base import Cve, Detected, ModuleResult, Progress, ScanContext, Severity
+from .base import TLS_CUT, Cve, Detected, ModuleResult, Progress, ScanContext, Severity, Sign
+from .client import permissive_tls, was_cut
 
 TIMEOUT = 240
+MANY_INCOMPLETE = 3  # testes que caem no meio e já indicam bloqueio
 
 _PROTOCOLS: dict[str, tuple[str, str, Severity | None]] = {
     "ssl_2_0_cipher_suites": ("--sslv2", "SSL 2.0", "critical"),
@@ -61,14 +63,31 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
     try:
         data = await _run_sslyze(ctx, ip)
     except TimeoutError:
-        return ModuleResult("tls", "failed", ["A análise TLS passou do limite de tempo."])
+        slow = Sign("A análise TLS passou do limite de tempo.", sure=False)
+        return ModuleResult("tls", "failed", [slow.text], signs=[slow])
     except (OSError, ValueError, LookupError) as exc:
         return ModuleResult("tls", "failed", [f"A análise TLS não terminou. {exc}"])
     if data["scan_result"] is None:
+        if await _tls_cut(ctx, ip):
+            cut = TLS_CUT.format(port=ctx.https_port)
+            return ModuleResult("tls", "failed", [cut], signs=[Sign(cut)])
         return ModuleResult("tls", "failed", [f"A porta {ctx.https_port} aceita conexões, mas não fala TLS."])
     await progress(0.95, "Conferindo a confiança do certificado")
     trust = await _verify_trust(ctx, ip)
     return analyze(ctx, data["scan_result"], trust, datetime.now(UTC))
+
+
+async def _tls_cut(ctx: ScanContext, ip: str) -> bool:
+    """O sslyze não completou o TLS. Verdadeiro se a conexão é cortada, e não se o serviço só fala outra coisa."""
+    try:
+        async with asyncio.timeout(15):
+            _, writer = await asyncio.open_connection(
+                ip, ctx.https_port, ssl=permissive_tls(), server_hostname=ctx.host
+            )
+        writer.close()
+    except (OSError, TimeoutError) as exc:
+        return was_cut(exc)
+    return True  # uma conexão isolada passa, mas as do teste foram barradas
 
 
 @dataclass(frozen=True)
@@ -160,6 +179,8 @@ def analyze(ctx: ScanContext, scan_result: dict[str, Any], trust: Trust, now: da
         _check_vulnerabilities(result, outcome)
     if incomplete:
         result.partial(f"Não foi possível verificar: {', '.join(incomplete)}.")
+        if len(incomplete) >= MANY_INCOMPLETE:
+            result.signs.append(Sign(f"{len(incomplete)} testes de TLS começaram, mas a conexão caiu antes do fim."))
     return result
 
 
@@ -207,6 +228,7 @@ def _check_protocols(ctx: ScanContext, result: ModuleResult, protocols: dict[str
                 "info",
                 "O servidor não aceita TLS 1.3.",
                 [where, ("Protocolos ativos", ", ".join(enabled) or "nenhum")],
+                tentative=True,
             ),
         )
     if weak:
@@ -231,6 +253,7 @@ def _check_protocols(ctx: ScanContext, result: ModuleResult, protocols: dict[str
                     "medium",
                     "Nenhuma das cifras aceitas oferece sigilo futuro.",
                     [where, ("Protocolos ativos", ", ".join(enabled))],
+                    tentative=True,
                 ),
             )
 

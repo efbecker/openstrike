@@ -72,6 +72,9 @@ que a equipe já vê no relatório e, se houver, o status e a observação da eq
 - O dado "HTTP leva para HTTPS", no módulo `http`, é o resultado do teste de redirecionamento. Se começa com \
 "Sim:", "Não:" ou "Dispensado:", use o resultado e não peça para conferir isso à mão. Se começa com "Não:" e o HSTS \
 também falta, os dois achados se somam em `risk_chains`.
+- `interference`: sinais de que um firewall ou IPS atrapalhou a verificação. Se houver algum, o resultado não é \
+confiável e não há score: diga isso logo no início do resumo, recomende liberar o IP do OpenStrike e verificar de \
+novo, e não conclua nada sobre o que não foi visto.
 - `team_feedback`: avaliações da equipe sobre achados do mesmo tipo. `false_positive` e `wrong_fix` mostram onde \
 análises anteriores erraram. Use para acertar mais, por exemplo usando o servidor web que a equipe usa.
 

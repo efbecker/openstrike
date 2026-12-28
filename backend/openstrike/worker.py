@@ -31,7 +31,7 @@ POLL_SECONDS = 1.0
 HEARTBEAT_SECONDS = 2.0
 STALE_AFTER = timedelta(seconds=60)
 MAX_ATTEMPTS = 2
-SCAN_TIMEOUT = {"quick": 600, "web_full": 1200, "infra": 3600}
+SCAN_TIMEOUT = {"quick": 600, "discreet": 1200, "web_full": 1200, "infra": 3600}
 
 # (nome, função, peso no progresso). As portas vêm por último: se o alvo reagir bloqueando o OpenStrike, os outros
 # módulos já terminaram.
@@ -146,7 +146,7 @@ async def _execute(scan_id: uuid.UUID, attempt: int) -> list[ModuleResult]:
         known_ports=frozenset(known_ports),
         known_cves=known_cves,
     )
-    modules = [m for m in MODULES if m[0] != "ports" or context.full]
+    modules = [m for m in MODULES if m[0] != "ports" or context.full or context.light]
     total = sum(weight for _, _, weight in modules)
     results = []
     done = 0
