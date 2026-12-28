@@ -58,7 +58,7 @@ export interface LabelValue {
   value: string
 }
 export interface ScanModule {
-  module: 'http' | 'tls' | 'ports'
+  module: 'http' | 'tls' | 'ports' | 'cves'
   status: 'completed' | 'partial' | 'failed' | 'skipped'
   notes: string[]
   facts: LabelValue[]
@@ -66,6 +66,14 @@ export interface ScanModule {
 export interface Feedback {
   verdict: Verdict
   comment: string
+}
+/** `confirmed`: um teste mostrou a falha. Se falso, só a versão informada bate. `exploited`: está na CISA KEV. */
+export interface Cve {
+  id: string
+  confirmed: boolean
+  score: number | null
+  severity: Severity | null
+  exploited: boolean
 }
 export interface Finding {
   id: string
@@ -78,6 +86,8 @@ export interface Finding {
   recommendation: string
   fixes: { label: string; code: string }[]
   evidence: LabelValue[]
+  cves: Cve[]
+  references: { label: string; url: string }[]
   status: FindingStatus
   first_seen_at: string
   is_new: boolean

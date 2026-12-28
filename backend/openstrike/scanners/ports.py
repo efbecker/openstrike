@@ -14,6 +14,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from ..cves import from_service
 from ..netguard import Blocked, Unreachable
 from ..scope import url_host
 from .base import Detected, ModuleResult, Progress, ScanContext, Severity
@@ -99,6 +100,7 @@ class Service:
     probed: bool = False  # o serviço respondeu; se falso, o nome vem só do número da porta
     product: str = ""
     version: str = ""
+    extra: str = ""
 
     @property
     def known(self) -> bool:
@@ -212,6 +214,9 @@ def analyze(
         service = (services or {}).get(port, Service())
         is_expected = None if expected is None else port in expected
         result.facts.append((f"{port}/tcp", _describe(service, is_expected)))
+        if service.known:
+            location = f"{url_host(ctx.host)}:{port}"
+            result.software += from_service(service.product, service.version, service.extra, location)
         if risky := classify(port, service):
             result.findings.append(_risky_finding(risky, ip, port, service, public, is_expected))
         elif is_expected is False:
@@ -232,6 +237,7 @@ def analyze(
         return result
     if not doubts:
         result.evaluated |= CHECKS
+        result.closed_ports = frozenset(states).difference(open_ports)
     return result
 
 
@@ -417,6 +423,7 @@ def _services(root: ET.Element) -> dict[int, Service]:
                 item.get("method") == "probed",
                 item.get("product", "")[:200],
                 item.get("version", "")[:100],
+                item.get("extrainfo", "")[:200],
             )
         )
     return found

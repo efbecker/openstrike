@@ -142,6 +142,7 @@ async def build_payload(db: AsyncSession, scan_id: uuid.UUID) -> tuple[dict, dic
                 "title": redact(o.title),
                 "description": redact(o.description),
                 "evidence": pairs(o.evidence),
+                "cves": o.cves,
                 "standard_recommendation": o.recommendation,
                 "status": o.finding.status,
                 "team_note": redact(notes.get(o.finding_id, "")),

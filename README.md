@@ -11,6 +11,7 @@ Auditoria defensiva de segurança para sites e servidores autorizados. O OpenStr
 - Verificação de **Web e HTTP**: cabeçalhos, cookies, CORS, métodos, HTTPS e arquivos expostos.
 - Verificação de **TLS**: protocolos, cifras, certificado e falhas conhecidas, como Heartbleed e ROBOT.
 - Verificação de **portas TCP**, com o `nmap`: o que está aberto, qual serviço responde e o que não deveria estar exposto, como bancos de dados, RDP e SMB. Com a lista de portas esperadas de cada alvo, o relatório avisa quando surge uma porta nova.
+- **CVEs** ligados aos achados, com a NVD (NIST) como fonte e a CISA KEV para marcar o que já é explorado. Só aparecem quando há confiança, e como "possível" quando só a versão bate. Problemas de configuração mostram o CWE, o tipo de fraqueza.
 - Progresso ao vivo, score de 0 a 100 e relatório com status de correção.
 - **Relatório para o cliente** em um arquivo HTML único, que abre sem internet e não leva avaliações nem comentários da equipe.
 - **Análise pelo Claude**, opcional: resumo executivo, prioridades, riscos combinados e correção para cada achado, separados da evidência.
@@ -36,7 +37,7 @@ O instalador configura Apache, PostgreSQL, os serviços e a interface, e pede a 
 | Ver logs | `journalctl -u openstrike -u openstrike-worker -f` |
 | Backup do banco | `sudo -u postgres pg_dump -Fc openstrike > openstrike.dump` |
 
-A configuração fica em `/etc/openstrike/openstrike.env`. O instalador cria ali a `OPENSTRIKE_ENCRYPTION_KEY`, que protege a chave de API salva no banco. Guarde uma cópia junto com o backup: sem ela, basta cadastrar a chave de API de novo. Se a empresa tem uma CA interna, informe o arquivo em `OPENSTRIKE_EXTRA_CA_FILE`.
+A configuração fica em `/etc/openstrike/openstrike.env`. O instalador cria ali a `OPENSTRIKE_ENCRYPTION_KEY`, que protege a chave de API salva no banco. Guarde uma cópia junto com o backup: sem ela, basta cadastrar a chave de API de novo. Para consultar CVEs com mais folga, peça uma [chave gratuita da NVD](https://nvd.nist.gov/developers/request-an-api-key) e informe em `OPENSTRIKE_NVD_API_KEY`. O servidor precisa acessar `services.nvd.nist.gov` e `www.cisa.gov` por HTTPS. Se a empresa tem uma CA interna, informe o arquivo em `OPENSTRIKE_EXTRA_CA_FILE`.
 
 ### Repositório privado
 

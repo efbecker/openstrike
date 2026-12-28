@@ -2,11 +2,33 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
+from ..catalog import Reference
 from ..netguard import NetGuard
 from ..scope import in_scope
 
 Severity = Literal["critical", "high", "medium", "low", "info"]
 SEVERITY_ORDER: dict[str, int] = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+
+
+@dataclass(frozen=True)
+class Cve:
+    """Falha pública ligada a um achado. `confirmed`: um teste no alvo mostrou a falha; se falso, só a versão bate."""
+
+    id: str
+    confirmed: bool
+    score: float | None = None  # CVSS
+    severity: Severity | None = None
+    exploited: bool = False  # está na CISA KEV, a lista de falhas usadas em ataques reais
+
+
+@dataclass(frozen=True)
+class Software:
+    """Programa que o alvo disse usar. Produto vazio: não é um programa que o OpenStrike sabe consultar."""
+
+    product: str  # chave de cves.PRODUCTS
+    version: str  # vazia se não foi informada com precisão
+    location: str  # host:porta
+    banner: str
 
 
 @dataclass(frozen=True)
@@ -20,6 +42,8 @@ class Detected:
     title: str | None = None  # substitui o título do catálogo
     # Diferencia achados do mesmo tipo no mesmo alvo, como dois cookies.
     discriminator: str = ""
+    cves: tuple[Cve, ...] = ()
+    references: tuple[Reference, ...] = ()  # somadas às do catálogo
 
 
 @dataclass
@@ -31,6 +55,11 @@ class ModuleResult:
     findings: list[Detected] = field(default_factory=list)
     # Checagens que chegaram a uma conclusão. Só elas permitem dizer que um problema sumiu.
     evaluated: set[str] = field(default_factory=set)
+    # O mesmo, para um achado só, pela identidade dele.
+    cleared: set[str] = field(default_factory=set)
+    software: list[Software] = field(default_factory=list)
+    # Portas que com certeza não estão mais abertas no alvo.
+    closed_ports: frozenset[int] = frozenset()
 
     def partial(self, note: str) -> None:
         self.status = "partial"
@@ -55,6 +84,8 @@ class ScanContext:
     expected_ports: frozenset[int] | None = None
     # Portas que já apareceram em achados deste alvo.
     known_ports: frozenset[int] = frozenset()
+    # Achados de versão com CVE deste alvo, e os endereços (host:porta) onde cada um foi visto por último.
+    known_cves: dict[str, frozenset[str]] = field(default_factory=dict)
 
     @property
     def full(self) -> bool:

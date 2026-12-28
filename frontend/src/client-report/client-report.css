@@ -79,6 +79,10 @@ dl div { display: grid; grid-template-columns: 12rem 1fr; gap: 0 1rem; padding: 
 dl div + div { border-top: 1px solid var(--line); }
 dt { color: var(--soft); }
 dd, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8125rem; }
+.refs { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-top: 1rem; color: var(--soft); font-size: 0.875rem; }
+.cves { margin-top: 0.25rem; list-style: none; font-size: 0.9rem; }
+.cves li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.45rem 0; }
+.cves li + li { border-top: 1px solid var(--line); }
 figure { margin-top: 0.75rem; border: 1px solid var(--line); border-radius: 0.5rem; background: #fff; overflow: hidden; }
 figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; border-bottom: 1px solid var(--line); background: var(--page); padding: 0.5rem 0.9rem; font-size: 0.875rem; font-weight: 700; }
 figcaption span { color: var(--soft); font-size: 0.8125rem; font-weight: 400; }

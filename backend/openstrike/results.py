@@ -2,6 +2,7 @@
 
 import hashlib
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, select
@@ -62,6 +63,7 @@ async def save_results(db: AsyncSession, scan: Scan, modules: list[ModuleResult]
         if key not in detected or SEVERITY_ORDER[found.severity] < SEVERITY_ORDER[detected[key].severity]:
             detected[key] = found
     evaluated = {c for m in useful for c in m.evaluated}
+    cleared = {_clean(k) for m in useful for k in m.cleared}
 
     known = {
         f.fingerprint: f
@@ -91,11 +93,14 @@ async def save_results(db: AsyncSession, scan: Scan, modules: list[ModuleResult]
                 recommendation=check.recommendation,
                 fixes=[{"label": f.label, "code": f.code} for f in check.fixes],
                 evidence=_pairs(found.evidence),
+                cves=[asdict(c) for c in found.cves],
+                references=[asdict(r) for r in (*check.references, *found.references)],
             )
         )
 
     for key, finding in known.items():
-        if key not in detected and finding.check_id in evaluated and finding.status in ("open", "in_progress"):
+        gone = key not in detected and (finding.check_id in evaluated or key in cleared)
+        if gone and finding.status in ("open", "in_progress"):
             _change(db, finding, "resolved", "O problema não apareceu mais nesta verificação.")
 
     scan.score = score(f.severity for f in detected.values())

@@ -201,6 +201,19 @@ class FeedbackOut(BaseModel):
     comment: str
 
 
+class ReferenceOut(BaseModel):
+    label: str
+    url: str
+
+
+class CveOut(BaseModel):
+    id: str
+    confirmed: bool
+    score: float | None
+    severity: str | None
+    exploited: bool
+
+
 class FindingOut(BaseModel):
     id: UUID
     occurrence_id: UUID
@@ -213,6 +226,8 @@ class FindingOut(BaseModel):
     recommendation: str
     fixes: list[FixOut]
     evidence: list[LabelValue]
+    cves: list[CveOut]
+    references: list[ReferenceOut]
     status: FindingStatus
     first_seen_at: datetime
     is_new: bool

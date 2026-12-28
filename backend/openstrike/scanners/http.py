@@ -6,8 +6,10 @@ import secrets
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
+from ..catalog import cwe
+from ..cves import read_banner
 from ..netguard import Blocked, Unreachable
-from ..scope import InvalidAddress, is_ip, normalize_host
+from ..scope import InvalidAddress, is_ip, normalize_host, url_host
 from .base import Detected, ModuleResult, Progress, ScanContext, Severity
 from .client import GuardedClient, Response, build_url
 
@@ -15,6 +17,7 @@ _MAX_REDIRECTS = 5
 _PROBE_ORIGIN = "https://openstrike-cors.invalid"
 _SESSION_COOKIE = re.compile(r"sess|sid|auth|token|jwt|login|remember", re.I)
 _CSRF_COOKIE = re.compile(r"xsrf|csrf", re.I)
+_COOKIE_CWE = {"Secure": cwe(614), "HttpOnly": cwe(1004), "SameSite": cwe(1275)}
 _PAGE_CHECKS = (
     "http.csp_missing",
     "http.csp_weak",
@@ -88,7 +91,9 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
             result.partial(str(secure_error))
         _check_page(result, main)
         _check_versions(result, main)
-        _check_cookies(result, [w for w in (secure, plain) if w])
+        walks = [w for w in (secure, plain) if w]
+        _collect_software(ctx, result, walks)
+        _check_cookies(result, walks)
         _check_cors(result, main)
 
         origin = main.responses[0].url
@@ -313,6 +318,16 @@ def _check_versions(result: ModuleResult, walk: Walk) -> None:
     )
 
 
+def _collect_software(ctx: ScanContext, result: ModuleResult, walks: list[Walk]) -> None:
+    for response in (r for w in walks for r in w.responses):
+        parts = urlsplit(response.url)
+        if parts.hostname != ctx.host:
+            continue  # um subdomínio pode ser outro servidor
+        location = f"{url_host(ctx.host)}:{parts.port or (443 if response.is_https else 80)}"
+        for name in ("server", "x-powered-by"):
+            result.software += read_banner(response.get(name) or "", location)
+
+
 def _check_cookies(result: ModuleResult, walks: list[Walk]) -> None:
     seen: set[str] = set()
     found = []
@@ -348,6 +363,7 @@ def _check_cookies(result: ModuleResult, walks: list[Walk]) -> None:
                     [("Endereço", response.url), ("Set-Cookie", shown[:500])],
                     title=f"Cookie {name[:80]} sem {', '.join(missing)}",
                     discriminator=name,
+                    references=tuple(_COOKIE_CWE[flag] for flag in missing),
                 )
             )
     result.check("http.cookie_flags", *found[:20])

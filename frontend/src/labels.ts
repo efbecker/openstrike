@@ -1,4 +1,4 @@
-import type { FindingReview, FindingStatus, Profile, ScanModule, ScanStatus, Severity, Verdict } from './api'
+import type { Cve, FindingReview, FindingStatus, Profile, ScanModule, ScanStatus, Severity, Verdict } from './api'
 
 export const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low', 'info']
 
@@ -33,13 +33,17 @@ export const scanStatusLabel: Record<ScanStatus, string> = {
   cancelled: 'Cancelada',
 }
 export const profileLabel: Record<Profile, string> = { quick: 'Rápido', web_full: 'Completo', infra: 'Infra' }
-export const moduleLabel: Record<ScanModule['module'], string> = { http: 'Web e HTTP', tls: 'TLS e certificado', ports: 'Portas e serviços' }
+export const moduleLabel: Record<ScanModule['module'], string> = { http: 'Web e HTTP', tls: 'TLS e certificado', ports: 'Portas e serviços', cves: 'Falhas conhecidas (CVE)' }
 export const moduleStatusLabel: Record<ScanModule['status'], string> = {
   completed: 'Verificado',
   partial: 'Verificado em parte',
   failed: 'Não verificado',
   skipped: 'Não se aplica',
 }
+export const cveUrl = (cve: Cve) => `https://nvd.nist.gov/vuln/detail/${cve.id}`
+export const cveCertainty = (cve: Cve) => (cve.confirmed ? 'Confirmada por teste' : 'Possível')
+export const cveScore = (cve: Cve) =>
+  cve.score === null ? null : `CVSS ${cve.score.toLocaleString('pt-BR', { minimumFractionDigits: 1 })}${cve.severity ? ` (${severityLabel[cve.severity].toLowerCase()})` : ''}`
 export const roleLabel = { admin: 'Administrador', analyst: 'Analista' }
 
 const actions: Record<string, string> = {

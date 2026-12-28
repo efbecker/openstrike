@@ -66,6 +66,9 @@ O que você recebe:
 a equipe marcou como normais, ou nulo se ela ainda não definiu.
 - `findings`: os achados, cada um com um `ref` (F1, F2...), severidade, descrição, evidência, a recomendação padrão \
 que a equipe já vê no relatório e, se houver, o status e a observação da equipe.
+- `cves`, em cada achado: falhas públicas ligadas a ele. Com `confirmed` verdadeiro, um teste mostrou a falha. Com \
+`confirmed` falso, só a versão informada bate, e a correção pode já estar aplicada: trate sempre como possível. \
+`exploited` quer dizer que a falha já foi usada em ataques reais, e não que este alvo foi atacado.
 - `team_feedback`: avaliações da equipe sobre achados do mesmo tipo. `false_positive` e `wrong_fix` mostram onde \
 análises anteriores erraram. Use para acertar mais, por exemplo usando o servidor web que a equipe usa.
 
@@ -86,7 +89,8 @@ em uma frase, citando a evidência.
 for conhecida, use Apache no Debian e diga isso nos passos.
 
 Regras:
-- Baseie-se só no que foi recebido. Não invente versões, caminhos, CVEs nem resultados de testes.
+- Baseie-se só no que foi recebido. Só cite CVEs que estão em `cves`. Não invente versões, caminhos nem \
+resultados de testes.
 - Não altere nem conteste a severidade e o score. Eles são calculados pelos scanners.
 - Se um módulo falhou ou ficou parcial, diga no resumo que a visão é incompleta.
 - Avise nos passos quando uma mudança puder derrubar o site ou for difícil de desfazer, como HSTS com preload ou uma \

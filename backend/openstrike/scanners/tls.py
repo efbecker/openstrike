@@ -19,7 +19,7 @@ from cryptography.x509.oid import ExtensionOID, NameOID
 
 from ..netguard import Blocked, Unreachable
 from ..scope import is_ip, url_host
-from .base import Detected, ModuleResult, Progress, ScanContext, Severity
+from .base import Cve, Detected, ModuleResult, Progress, ScanContext, Severity
 
 TIMEOUT = 240
 
@@ -335,10 +335,13 @@ def _check_certificate(ctx: ScanContext, result: ModuleResult, deployment: dict,
 
 
 def _check_vulnerabilities(result: ModuleResult, outcome: Any) -> None:
-    def simple(name: str, label: str, check_id: str, severity: Severity, text: str, vulnerable: Any) -> None:
+    def simple(
+        name: str, label: str, check_id: str, severity: Severity, text: str, vulnerable: Any, cve: str = ""
+    ) -> None:
         data = outcome(name, label)
         if data is not None:
-            found = Detected(check_id, severity, text, [("Teste", label), ("Resultado", "Vulnerável")])
+            cves = (Cve(cve, confirmed=True),) if cve else ()
+            found = Detected(check_id, severity, text, [("Teste", label), ("Resultado", "Vulnerável")], cves=cves)
             result.check(check_id, found if vulnerable(data) else None)
 
     simple(
@@ -348,6 +351,7 @@ def _check_vulnerabilities(result: ModuleResult, outcome: Any) -> None:
         "critical",
         "O servidor respondeu ao teste do Heartbleed como vulnerável.",
         lambda d: d["is_vulnerable_to_heartbleed"],
+        "CVE-2014-0160",
     )
     simple(
         "openssl_ccs_injection",
@@ -356,7 +360,9 @@ def _check_vulnerabilities(result: ModuleResult, outcome: Any) -> None:
         "high",
         "O servidor aceitou uma mensagem fora de ordem que deveria recusar.",
         lambda d: d["is_vulnerable_to_ccs_injection"],
+        "CVE-2014-0224",
     )
+    # Sem CVE: o ROBOT tem um para cada fabricante, e o teste não diz qual é o deste servidor.
     simple(
         "robot",
         "ROBOT",
@@ -372,6 +378,7 @@ def _check_vulnerabilities(result: ModuleResult, outcome: Any) -> None:
         "medium",
         "O servidor aceita compressão na conexão TLS.",
         lambda d: d["supports_compression"],
+        "CVE-2012-4929",
     )
     simple(
         "session_renegotiation",
@@ -380,4 +387,5 @@ def _check_vulnerabilities(result: ModuleResult, outcome: Any) -> None:
         "medium",
         "O servidor não oferece renegociação segura.",
         lambda d: not d["supports_secure_renegotiation"],
+        "CVE-2009-3555",
     )

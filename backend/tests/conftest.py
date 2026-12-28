@@ -22,6 +22,7 @@ import httpx
 import trustme
 from sqlalchemy import make_url, text
 
+from openstrike import cves
 from openstrike.db import engine, session_factory
 from openstrike.main import app
 from openstrike.models import AllowedNetwork, Base, User
@@ -159,3 +160,17 @@ def server_tls(ca: trustme.CA) -> Callable[..., ssl.SSLContext]:
         return context
 
     return build
+
+
+@pytest.fixture(autouse=True)
+def cve_sources(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
+    """Troca a NVD e a CISA por listas fixas, no formato que fica em cache. Nenhum teste sai para a internet."""
+    lists: dict[str, list] = {}
+
+    async def cached(key: str, _: object) -> list:
+        if key not in lists:
+            raise cves.SourceError("fora do ar")
+        return lists[key]
+
+    monkeypatch.setattr(cves, "_cached", cached)
+    return lists

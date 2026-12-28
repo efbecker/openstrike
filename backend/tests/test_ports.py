@@ -168,7 +168,7 @@ async def test_quick_profile_does_not_touch_ports(
 ) -> None:
     server = site(lambda *_: (200, [], b"oi"))
     report = await run(admin, await add_target(admin, address=f"http://127.0.0.1:{server.port}"))
-    assert [m["module"] for m in report["modules"]] == ["http", "tls"]
+    assert [m["module"] for m in report["modules"]] == ["http", "tls", "cves"]
 
 
 async def test_infra_accepts_a_server_without_a_site(
@@ -180,7 +180,7 @@ async def test_infra_accepts_a_server_without_a_site(
     report = await run(admin, await add_target(admin, address=f"127.0.0.1:{port}"), profile="infra")
     assert (report["status"], [m["status"] for m in report["modules"]]) == (
         "completed",
-        ["skipped", "skipped", "completed"],
+        ["skipped", "skipped", "completed", "skipped"],
     )
 
 

@@ -15,14 +15,15 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import joinedload
 
-from . import analysis
+from . import analysis, cves
 from .config import get_settings
 from .db import engine, session_factory
-from .models import AllowedNetwork, Finding, Scan, UserSession
+from .models import AllowedNetwork, Finding, FindingOccurrence, Scan, UserSession
 from .netguard import NetGuard
 from .results import save_results
 from .scanners import http, ports, tls
 from .scanners.base import ModuleResult, ScanContext
+from .scope import url_host
 
 log = logging.getLogger("openstrike.worker")
 
@@ -115,10 +116,22 @@ async def _execute(scan_id: uuid.UUID, attempt: int) -> list[ModuleResult]:
                 Finding.target_id == scan.target_id, Finding.fingerprint.like("ports.%:%")
             )
         )
-        known_ports = frozenset(int(f.rpartition(":")[2]) for f in seen)
+        known_ports = {int(f.rpartition(":")[2]) for f in seen}
+        # Da ocorrência mais antiga para a mais nova, para valer a última.
+        rows = await db.execute(
+            select(Finding.fingerprint, FindingOccurrence.evidence)
+            .join(FindingOccurrence, FindingOccurrence.finding_id == Finding.id)
+            .join(Scan, Scan.id == FindingOccurrence.scan_id)
+            .where(Finding.target_id == scan.target_id, Finding.check_id == cves.CHECK)
+            .order_by(Scan.queued_at)
+        )
+        known_cves = {key: cves.locations(evidence) for key, evidence in rows}
     target = scan.target
     if not target.is_active:
         return [ModuleResult("http", "failed", ["O alvo foi desativado antes da verificação."])]
+    prefix = f"{url_host(target.host)}:"
+    seen_at = [place for places in known_cves.values() for place in places]
+    known_ports |= {int(place.removeprefix(prefix)) for place in seen_at if place.startswith(prefix)}
     extra_ca = get_settings().extra_ca_file
     context = ScanContext(
         host=target.host,
@@ -130,7 +143,8 @@ async def _execute(scan_id: uuid.UUID, attempt: int) -> list[ModuleResult]:
         guard=NetGuard(networks),
         extra_ca_file=str(extra_ca) if extra_ca else None,
         expected_ports=None if target.expected_ports is None else frozenset(target.expected_ports),
-        known_ports=known_ports,
+        known_ports=frozenset(known_ports),
+        known_cves=known_cves,
     )
     modules = [m for m in MODULES if m[0] != "ports" or context.full]
     total = sum(weight for _, _, weight in modules)
@@ -152,6 +166,14 @@ async def _execute(scan_id: uuid.UUID, attempt: int) -> list[ModuleResult]:
             log.exception("Falha inesperada no módulo %s do scan %s", name, scan_id)
             results.append(ModuleResult(name, "failed", ["Erro interno neste módulo. O detalhe está no log."]))
         done += share
+    if any(r.status in ("completed", "partial") for r in results):
+        if not await _update(scan_id, attempt, progress=95, current_step="Procurando falhas conhecidas (CVE)"):
+            raise _Cancelled
+        try:
+            results.append(await cves.check(context, results))
+        except Exception:
+            log.exception("Falha inesperada na busca de CVE do scan %s", scan_id)
+            results.append(ModuleResult("cves", "failed", ["Erro interno neste módulo. O detalhe está no log."]))
     return results
 
 

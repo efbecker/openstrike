@@ -221,6 +221,8 @@ class FindingOccurrence(Base):
     recommendation: Mapped[str] = mapped_column(Text)
     fixes: Mapped[list[dict]] = mapped_column(JSONB)
     evidence: Mapped[list[dict]] = mapped_column(JSONB)
+    cves: Mapped[list[dict]] = mapped_column(JSONB, server_default="[]", default=list)
+    references: Mapped[list[dict]] = mapped_column(JSONB, server_default="[]", default=list)
 
     finding: Mapped[Finding] = relationship()
 
@@ -255,6 +257,16 @@ class FindingFeedback(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
     user: Mapped[User] = relationship()
+
+
+class CveCache(Base):
+    """Cópia do que a NVD e a CISA publicam, para não repetir a consulta em cada scan."""
+
+    __tablename__ = "cve_cache"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    data: Mapped[list] = mapped_column(JSONB)
+    fetched_at: Mapped[datetime]
 
 
 class AiProvider(Base):

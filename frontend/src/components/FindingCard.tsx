@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Sparkles } from 'lucide-react'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
-import { api, type FindingReview, type Feedback, type Finding, type FindingEvent, type FindingStatus, type Verdict } from '../api'
-import { assessmentLabel, formatDate, statusLabel, verdictLabel } from '../labels'
+import { api, type Cve, type FindingReview, type Feedback, type Finding, type FindingEvent, type FindingStatus, type Verdict } from '../api'
+import { assessmentLabel, cveCertainty, cveScore, cveUrl, formatDate, statusLabel, verdictLabel } from '../labels'
 import { CodeTabs } from './CodeTabs'
 import { Button, ErrorText, Field } from './ui'
 
@@ -53,6 +53,11 @@ export function FindingCard({ finding, review, shown, scanId, startOpen }: Props
               </dl>
             </details>
           </Block>
+          {finding.cves.length > 0 && (
+            <Block title="CVEs relacionados">
+              <CveList items={finding.cves} />
+            </Block>
+          )}
           <Block title="Por que isso importa">
             <p>{finding.why}</p>
           </Block>
@@ -60,6 +65,16 @@ export function FindingCard({ finding, review, shown, scanId, startOpen }: Props
             <p>{finding.recommendation}</p>
             {finding.fixes.length > 0 && <CodeTabs items={finding.fixes} />}
           </Block>
+          {finding.references.length > 0 && (
+            <p className="flex flex-wrap gap-x-4 text-sm text-soft">
+              Referências:
+              {finding.references.map((item) => (
+                <a key={item.url} href={item.url} target="_blank" rel="noreferrer" className="font-semibold text-brand">
+                  {item.label}
+                </a>
+              ))}
+            </p>
+          )}
           {review && <Review review={review} />}
           <FeedbackBar finding={finding} scanId={scanId} />
           <History findingId={finding.id} firstSeen={finding.first_seen_at} />
@@ -75,6 +90,23 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
       <h4 className="mb-1 font-bold">{title}</h4>
       <div className="max-w-[70ch] leading-relaxed">{children}</div>
     </section>
+  )
+}
+
+function CveList({ items }: { items: Cve[] }) {
+  return (
+    <ul className="divide-y divide-line text-sm">
+      {items.map((cve) => (
+        <li key={cve.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+          <a href={cveUrl(cve)} target="_blank" rel="noreferrer" className="font-mono font-semibold text-brand">
+            {cve.id}
+          </a>
+          <span className={cve.confirmed ? 'font-semibold' : 'text-soft'}>{cveCertainty(cve)}</span>
+          {cveScore(cve) && <span className="text-soft">{cveScore(cve)}</span>}
+          {cve.exploited && <span className="rounded bg-critical-tint px-1.5 py-0.5 text-xs font-bold text-critical">Usada em ataques reais</span>}
+        </li>
+      ))}
+    </ul>
   )
 }
 

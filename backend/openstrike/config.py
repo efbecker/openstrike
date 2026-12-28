@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     # Protege as chaves de API guardadas no banco. O instalador cria. Sem ela, a análise por IA não liga.
     encryption_key: SecretStr | None = None
 
+    # Opcional e gratuita. Com ela, a NVD aceita mais consultas de CVE.
+    nvd_api_key: SecretStr | None = None
+
     # CA interna da empresa (PEM), usada junto com as CAs públicas ao validar certificados.
     extra_ca_file: Path | None = None
 

@@ -14,12 +14,24 @@ class Fix:
 
 
 @dataclass(frozen=True)
+class Reference:
+    label: str
+    url: str
+
+
+def cwe(number: int) -> Reference:
+    """O tipo de fraqueza. Problemas de configuração não têm CVE, que identifica uma falha de um programa."""
+    return Reference(f"CWE-{number}", f"https://cwe.mitre.org/data/definitions/{number}.html")
+
+
+@dataclass(frozen=True)
 class Check:
     category: str
     title: str
     why: str
     recommendation: str
     fixes: tuple[Fix, ...] = ()
+    references: tuple[Reference, ...] = ()
 
 
 def _header(name: str, value: str) -> tuple[Fix, ...]:
@@ -83,6 +95,7 @@ CATALOG: dict[str, Check] = {
                 "sudo apt install certbot python3-certbot-apache\nsudo certbot --apache -d SEU_DOMINIO",
             ),
         ),
+        references=(cwe(319),),
     ),
     "http.redirect_missing": Check(
         "http",
@@ -100,6 +113,7 @@ CATALOG: dict[str, Check] = {
                 "server {\n    listen 80;\n    server_name SEU_DOMINIO;\n    return 301 https://$host$request_uri;\n}",
             ),
         ),
+        references=(cwe(319),),
     ),
     "http.hsts": Check(
         "http",
@@ -109,6 +123,7 @@ CATALOG: dict[str, Check] = {
         "Comece com um prazo curto, como 300 segundos. Depois de confirmar que tudo funciona em HTTPS, suba "
         "para um ano. Só acrescente includeSubDomains se todos os subdomínios já usarem HTTPS.",
         _header("Strict-Transport-Security", "max-age=31536000"),
+        references=(cwe(319),),
     ),
     "http.csp_missing": Check(
         "http",
@@ -118,6 +133,7 @@ CATALOG: dict[str, Check] = {
         "Publique primeiro em modo de teste, com Content-Security-Policy-Report-Only, e veja no console do "
         "navegador o que seria bloqueado. Ajuste as origens e só então ative.",
         _header("Content-Security-Policy", _CSP),
+        references=(cwe(693),),
     ),
     "http.csp_weak": Check(
         "http",
@@ -131,6 +147,7 @@ CATALOG: dict[str, Check] = {
                 f"Content-Security-Policy: {_CSP}; script-src 'self' 'nonce-VALOR_ALEATORIO'",
             ),
         ),
+        references=(cwe(693),),
     ),
     "http.content_type_options": Check(
         "http",
@@ -138,6 +155,7 @@ CATALOG: dict[str, Check] = {
         "Sem X-Content-Type-Options, um arquivo enviado por um usuário pode ser interpretado como script.",
         "Envie o cabeçalho X-Content-Type-Options com o valor nosniff em todas as respostas.",
         _header("X-Content-Type-Options", "nosniff"),
+        references=(cwe(693),),
     ),
     "http.clickjacking": Check(
         "http",
@@ -146,6 +164,7 @@ CATALOG: dict[str, Check] = {
         "Defina frame-ancestors na CSP. O X-Frame-Options cobre navegadores antigos. Se outro sistema seu "
         "precisa incorporar esta página, inclua a origem dele em frame-ancestors.",
         _header("X-Frame-Options", "SAMEORIGIN"),
+        references=(cwe(1021),),
     ),
     "http.referrer_policy": Check(
         "http",
@@ -177,6 +196,7 @@ CATALOG: dict[str, Check] = {
             Fix("PHP (php.ini)", "expose_php = Off"),
             Fix("Nginx", "server_tokens off;"),
         ),
+        references=(cwe(497),),
     ),
     "http.cookie_flags": Check(
         "http",
@@ -207,6 +227,7 @@ CATALOG: dict[str, Check] = {
                 "Header always merge Vary Origin",
             ),
         ),
+        references=(cwe(942),),
     ),
     "http.trace_enabled": Check(
         "http",
@@ -249,6 +270,7 @@ CATALOG: dict[str, Check] = {
                 "location ~* \\.(sql|bak|old|zip|tar|gz|tgz)$ { deny all; }",
             ),
         ),
+        references=(cwe(538),),
     ),
     "http.directory_listing": Check(
         "http",
@@ -260,6 +282,7 @@ CATALOG: dict[str, Check] = {
             Fix("Apache", '<Directory "/var/www/html">\n    Options -Indexes\n</Directory>'),
             Fix("Nginx", "autoindex off;"),
         ),
+        references=(cwe(548),),
     ),
     # --- TLS ---
     "tls.legacy_protocol": Check(
@@ -269,6 +292,7 @@ CATALOG: dict[str, Check] = {
         "Aceite somente TLS 1.2 e 1.3. Antes, confirme se nenhum equipamento antigo da rede depende da versão "
         "que será desligada.",
         _TLS_FIX,
+        references=(cwe(327),),
     ),
     "tls.modern_missing": Check(
         "tls",
@@ -283,6 +307,7 @@ CATALOG: dict[str, Check] = {
         "Com estas cifras, a proteção pode ser quebrada ou simplesmente não existir, mesmo com o cadeado no navegador.",
         "Use apenas cifras modernas, com AES-GCM ou ChaCha20.",
         _TLS_FIX,
+        references=(cwe(327),),
     ),
     "tls.forward_secrecy": Check(
         "tls",
@@ -338,6 +363,7 @@ CATALOG: dict[str, Check] = {
         "O certificado usa criptografia fraca",
         "Chaves curtas e assinaturas antigas podem ser quebradas, permitindo que alguém se passe pelo site.",
         "Emita outro certificado com chave RSA de 2048 bits ou mais, ou ECDSA P-256, assinado com SHA-256.",
+        references=(cwe(327),),
     ),
     "tls.heartbleed": Check(
         "tls",
@@ -360,6 +386,10 @@ CATALOG: dict[str, Check] = {
         "Um invasor pode decifrar conexões gravadas que usaram troca de chaves RSA.",
         "Desative as cifras com troca de chaves RSA e atualize o software do servidor ou do balanceador.",
         _TLS_FIX,
+        references=(
+            cwe(203),
+            Reference("Aviso do ROBOT", "https://robotattack.org/"),
+        ),
     ),
     "tls.compression": Check(
         "tls",
@@ -414,6 +444,7 @@ CATALOG: dict[str, Check] = {
         "Troque Telnet e rsh por SSH, e FTP por SFTP ou FTPS. Depois desligue o serviço antigo. Se um equipamento só "
         "aceita Telnet, restrinja o acesso à rede de gerência. Em FTP, confira se o servidor já exige TLS.",
         (Fix("Ver o que usa a porta (Linux)", "sudo ss -ltnp 'sport = :PORTA'"), *_FIREWALL),
+        references=(cwe(319),),
     ),
     "ports.admin": Check(
         "ports",
@@ -438,5 +469,24 @@ CATALOG: dict[str, Check] = {
         "Cada porta aberta é um serviço que precisa ser mantido e protegido. As que ninguém usa só aumentam o risco.",
         "Confira se cada porta precisa mesmo existir e desligue as que não são usadas. Depois, registre as normais "
         "como portas esperadas deste alvo, para as próximas verificações destacarem só o que mudou.",
+    ),
+    # --- CVE ---
+    "software.known_cves": Check(
+        "software",
+        "Versão com possíveis falhas conhecidas",
+        "Falhas publicadas têm detalhes abertos, e invasores procuram servidores com as versões afetadas. As marcadas "
+        "como exploradas já foram usadas em ataques reais.",
+        "Confira no servidor a versão instalada e se as correções de segurança já foram aplicadas. Se não foram, "
+        "atualize o programa pelo mesmo meio em que ele foi instalado, depois de fazer backup e testar.",
+        (
+            Fix(
+                "Debian e Ubuntu",
+                "# Mostra a versão do pacote e o que falta atualizar\n"
+                "dpkg -l | grep -Ei 'apache2|nginx|openssh|openssl|php'\n"
+                "sudo apt update && apt list --upgradable",
+            ),
+            Fix("Red Hat, Rocky e Alma", "sudo dnf updateinfo list --security"),
+        ),
+        references=(cwe(1395),),
     ),
 }

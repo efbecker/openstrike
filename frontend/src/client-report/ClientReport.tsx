@@ -1,5 +1,5 @@
-import type { Analysis, Finding, FindingReview, Report, ScanModule, Severity } from '../api'
-import { assessmentLabel, formatDate, formatDuration, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel, statusLabel } from '../labels'
+import type { Analysis, Cve, Finding, FindingReview, Report, ScanModule, Severity } from '../api'
+import { assessmentLabel, cveCertainty, cveScore, cveUrl, formatDate, formatDuration, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel, statusLabel } from '../labels'
 
 /**
  * O relatório que vai para o cliente. Fica de fora o que é só da equipe: quem pediu a verificação, avaliações, comentários,
@@ -166,11 +166,22 @@ function FindingSection({ finding, number, review }: { finding: Finding; number:
       <h3>O que encontramos</h3>
       <p>{finding.description}</p>
       <Pairs items={finding.evidence} />
+      {finding.cves.length > 0 && <Cves items={finding.cves} />}
       <h3>Por que isso importa</h3>
       <p>{finding.why}</p>
       <h3>Como corrigir</h3>
       <p>{finding.recommendation}</p>
       <Codes items={finding.fixes} />
+      {finding.references.length > 0 && (
+        <p className="refs">
+          Referências:
+          {finding.references.map((item) => (
+            <a key={item.url} href={item.url}>
+              {item.label}
+            </a>
+          ))}
+        </p>
+      )}
       {review && (
         <section className="review">
           <h3>Análise por IA</h3>
@@ -189,6 +200,24 @@ function FindingSection({ finding, number, review }: { finding: Finding; number:
         </section>
       )}
     </article>
+  )
+}
+
+function Cves({ items }: { items: Cve[] }) {
+  return (
+    <>
+      <h3>CVEs relacionados</h3>
+      <ul className="cves">
+        {items.map((cve) => (
+          <li key={cve.id}>
+            <a href={cveUrl(cve)}>{cve.id}</a>
+            <span className={cve.confirmed ? 'strong' : 'soft'}>{cveCertainty(cve)}</span>
+            {cveScore(cve) && <span className="soft">{cveScore(cve)}</span>}
+            {cve.exploited && <span className="badge critical">Usada em ataques reais</span>}
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }
 

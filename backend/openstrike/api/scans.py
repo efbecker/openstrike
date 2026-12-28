@@ -134,6 +134,8 @@ async def get_report(scan_id: UUID, user: CurrentUser, db: Db) -> ReportOut:
             recommendation=o.recommendation,
             fixes=o.fixes,  # type: ignore[arg-type]
             evidence=o.evidence,  # type: ignore[arg-type]
+            cves=o.cves,  # type: ignore[arg-type]
+            references=o.references,  # type: ignore[arg-type]
             status=o.finding.status,  # type: ignore[arg-type]
             first_seen_at=o.finding.first_seen_at,
             is_new=previous is not None and scan.started_at is not None and o.finding.first_seen_at >= scan.started_at,

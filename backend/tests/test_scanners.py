@@ -175,3 +175,10 @@ def test_score() -> None:
     assert score(["low"] * 50) == 88
     assert score(["info"] * 50) == 100
     assert score(["critical"] * 9 + ["high"] * 9) == 0
+
+
+async def test_cookie_references_match_what_is_missing(site: Callable[..., Site], local_guard: NetGuard) -> None:
+    server = site(lambda *_: (200, [("Set-Cookie", "a=1; Secure; SameSite=Lax")], b"oi"))
+    result = await http.scan(context(local_guard, server.port, None), quiet)
+    [found] = [f for f in result.findings if f.check_id == "http.cookie_flags"]
+    assert [r.label for r in found.references] == ["CWE-1004"]

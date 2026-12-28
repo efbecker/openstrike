@@ -3,7 +3,8 @@
 ```
 Navegador ── HTTPS ──> Apache ──┬── arquivos estáticos (React)
                                 └── /api ──> FastAPI ──> PostgreSQL <── worker ──┬──> alvo autorizado
-                                                                                 └──> API do Claude (opcional)
+                                                                                 ├──> API do Claude (opcional)
+                                                                                 └──> NVD e CISA KEV
 ```
 
 A API nunca acessa um alvo durante um scan. Ela grava o pedido no banco e o worker, um processo separado, executa. Reiniciar a API não interrompe verificações.
@@ -16,6 +17,7 @@ backend/
     api/            rotas HTTP e controle de acesso
     scanners/       http.py, tls.py, ports.py e o cliente HTTP protegido
     catalog.py      textos de cada checagem: por que importa e como corrigir
+    cves.py         liga versões e testes a CVEs, com a NVD e a CISA KEV
     ai.py           conversa com a API do Claude: instruções, formato da resposta e erros
     analysis.py     fila das análises e montagem do que é enviado
     vault.py        criptografia da chave de API
@@ -42,6 +44,7 @@ deploy/             instalador, Apache e systemd
 | `findings` | Identidade de um problema em um alvo e seu status. Vale entre verificações. |
 | `finding_occurrences` | O problema como foi visto em um scan, com evidência e textos daquele momento. |
 | `finding_events`, `finding_feedback` | Histórico de status e avaliações da equipe. |
+| `cve_cache` | Cópia de até 24 horas do que a NVD e a CISA KEV publicam. |
 | `ai_providers` | Modelo escolhido e chave de API criptografada. |
 | `ai_analyses` | Análise da IA de cada scan, com estado, modelo e tokens usados. |
 | `audit_logs` | Quem fez o quê, quando e de qual IP. |
@@ -79,6 +82,12 @@ deploy/             instalador, Apache e systemd
 **Portas com nmap.** O nmap roda sem root, por conexão TCP comum (`-sT`), de 300 a 500 tentativas por segundo, sobre o IP que o NetGuard validou. Primeiro acha as portas abertas e depois identifica só os serviços delas. O que o serviço responde vale mais que o número da porta. Fica por último na verificação, para um bloqueio do alvo não atrapalhar os outros módulos.
 
 **Porta que não responde não é porta fechada.** Se nenhuma porta responde, se quase todas parecem abertas ou se há sinal de bloqueio, o resultado é parcial e nada é dado como resolvido. Para achar esse sinal, até 20 portas que responderam e 200 que não responderam são testadas de novo, a 50 por segundo: se metade das primeiras se cala, ou se duas ou mais das outras respondem, há bloqueio, limite de conexões ou perda de pacotes. É uma amostra, então um bloqueio curto e parcial ainda pode escapar. O perfil Completo sempre testa de novo as portas de achados anteriores, para não dar por fechada uma porta que só o Infra testaria.
+
+**CVE só com confiança.** Um CVE é "confirmado" apenas quando um teste mostra a falha, como no Heartbleed. Quando só a versão bate, é sempre "possível", com severidade baixa, ou média se estiver na CISA KEV. Não aparecem: programas sem versão completa, CVEs contestados, que dependem de outro componente ou sem versão corrigida, e nada por versão se o servidor mostra que usa pacotes de uma distribuição, porque Debian, Ubuntu e Red Hat corrigem falhas sem mudar a versão.
+
+**CWE nos achados de configuração.** Um cabeçalho ausente não tem CVE, que identifica a falha de um programa. Nesses achados o relatório mostra o CWE, o tipo de fraqueza, definido em `catalog.py`. Onde nenhum CWE descreve bem o problema, não há referência. O ROBOT tem um CVE por fabricante, então aponta para o aviso oficial.
+
+**Consulta à NVD.** O worker baixa a lista de CVEs do produto e compara a versão aqui, então a NVD não recebe nem o alvo nem a versão. As consultas saem uma por vez, a cada 6 segundos, e valem por 24 horas. Se a NVD cair, uma cópia de até 30 dias ainda serve; sem cópia, o resultado é parcial. Um achado de versão só é resolvido se a versão mudou ou a porta fechou. Esconder a versão não resolve.
 
 **Licença do nmap.** A licença dele (NPSL) restringe o uso dentro de produtos comerciais. O OpenStrike não o distribui: o instalador usa o pacote do Debian. Avalie a licença antes de vender o sistema.
 
