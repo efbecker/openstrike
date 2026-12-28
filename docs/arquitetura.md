@@ -22,6 +22,7 @@ backend/
     analysis.py     fila das análises e montagem do que é enviado
     vault.py        criptografia da chave de API
     redact.py       mascara credenciais antes do envio
+    cdn.py          reconhece CDN na frente do alvo, com a lista de serviços
     netguard.py     proteção anti-SSRF
     scope.py        leitura do endereço e regra de escopo
     results.py      gravação do resultado e ciclo de vida dos achados
@@ -86,6 +87,8 @@ deploy/             instalador, Apache e systemd
 **Perfil Discreto.** Testa uma lista curta de portas (`LIGHT_PORTS`) com uma conexão TCP simples por vez, sem nmap e sem identificar serviços, com 1 segundo entre elas. Não esconde o OpenStrike: só evita o volume que faz um firewall bloquear. No fim, repete uma porta que respondeu, para saber se o silêncio das outras vale. Só conclui sobre as portas que testou.
 
 **Interferência de firewall.** Cada módulo registra sinais (`Sign`) e `results.py` decide: basta um sinal forte, como o TLS cortado no meio, ou dois fracos, como portas que não se identificam. Com isso não há score, nada é dado como resolvido, e saem os achados que podem ter vindo do firewall (`tentative`). Um serviço que responde outra coisa no lugar do TLS não conta como sinal.
+
+**CDN na borda.** `cdn.py` reconhece o serviço pelo nome no fim do CNAME ou por um cabeçalho que só ele usa. Nesse caso o módulo de portas não roda, em nenhum perfil: os IPs são de terceiros e não dizem nada sobre o cliente. Cabeçalhos genéricos, como Via e X-Cache, só geram uma observação, porque o cache pode estar no próprio servidor. Um CDN sem CNAME próprio nem cabeçalho conhecido não é percebido.
 
 **CVE só com confiança.** Um CVE é "confirmado" apenas quando um teste mostra a falha, como no Heartbleed. Quando só a versão bate, é sempre "possível", com severidade baixa, ou média se estiver na CISA KEV. Não aparecem: programas sem versão completa, CVEs contestados, que dependem de outro componente ou sem versão corrigida, e nada por versão se o servidor mostra que usa pacotes de uma distribuição, porque Debian, Ubuntu e Red Hat corrigem falhas sem mudar a versão.
 

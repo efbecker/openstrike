@@ -10,12 +10,13 @@ import ipaddress
 import logging
 import signal
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import joinedload
 
-from . import analysis, cves
+from . import analysis, cdn, cves
 from .config import get_settings
 from .db import engine, session_factory
 from .models import AllowedNetwork, Finding, FindingOccurrence, Scan, UserSession
@@ -146,6 +147,7 @@ async def _execute(scan_id: uuid.UUID, attempt: int) -> list[ModuleResult]:
         known_ports=frozenset(known_ports),
         known_cves=known_cves,
     )
+    context = replace(context, cdn=await cdn.from_dns(context.guard, context.host))
     modules = [m for m in MODULES if m[0] != "ports" or context.full or context.light]
     total = sum(weight for _, _, weight in modules)
     results = []
@@ -165,6 +167,9 @@ async def _execute(scan_id: uuid.UUID, attempt: int) -> list[ModuleResult]:
             # Um defeito em um módulo não pode esconder o resultado do outro.
             log.exception("Falha inesperada no módulo %s do scan %s", name, scan_id)
             results.append(ModuleResult(name, "failed", ["Erro interno neste módulo. O detalhe está no log."]))
+        # Os cabeçalhos do site mostram um CDN que o DNS não mostra. As portas, que vêm depois, precisam saber.
+        context = replace(context, cdn=context.cdn or results[-1].cdn)
+        results[-1].cdn = context.cdn
         done += share
     if any(r.status in ("completed", "partial") for r in results):
         if not await _update(scan_id, attempt, progress=95, current_step="Procurando falhas conhecidas (CVE)"):

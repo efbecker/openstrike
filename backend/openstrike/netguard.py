@@ -92,6 +92,17 @@ class NetGuard:
         )
         return {ipaddress.ip_address(str(info[4][0]).split("%")[0]) for info in infos}
 
+    async def canonical_name(self, host: str) -> str:
+        """Nome no fim da cadeia de CNAME. Vazio se o DNS não informar."""
+        try:
+            infos = await asyncio.wait_for(
+                asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM, flags=socket.AI_CANONNAME),
+                DNS_TIMEOUT,
+            )
+        except (OSError, UnicodeError, TimeoutError):
+            return ""
+        return next((str(info[3]) for info in infos if info[3]), "")
+
     async def _www_resolves(self, host: str) -> bool:
         if host.startswith("www."):
             return False
@@ -125,6 +136,10 @@ class NetGuard:
                 f"{host} aponta para {found}, uma faixa interna ou reservada que nenhum administrador liberou."
             )
         return [str(ip) for ip in allowed]
+
+    def ports_used(self, host: str) -> set[int]:
+        """Portas deste nome que já aceitaram conexão neste scan."""
+        return {port for name, port in self._pinned if name == host}
 
     def accepted_ports(self, ip: str) -> set[int]:
         """Portas deste IP que já aceitaram conexão neste scan."""

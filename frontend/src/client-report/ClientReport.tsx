@@ -1,5 +1,5 @@
 import type { Analysis, Cve, Finding, FindingReview, Report, ScanModule, Severity } from '../api'
-import { assessmentLabel, cveCertainty, cveScore, cveUrl, formatDate, formatDuration, interferenceText, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel, statusLabel } from '../labels'
+import { assessmentLabel, cdnText, cveCertainty, cveScore, cveUrl, formatDate, formatDuration, interferenceText, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel, statusLabel } from '../labels'
 
 /**
  * O relatório que vai para o cliente. Fica de fora o que é só da equipe: quem pediu a verificação, avaliações, comentários,
@@ -56,6 +56,15 @@ export function ClientReport({ report, analysis }: { report: Report; analysis: A
                 <li key={sign}>{sign}</li>
               ))}
             </ul>
+          </section>
+        )}
+
+        {report.cdn && (
+          <section className="card cdn">
+            <h2>{cdnText(report.cdn.name).title}</h2>
+            <p>{cdnText(report.cdn.name).body}</p>
+            <p className="strong">{cdnText(report.cdn.name).action}</p>
+            <p className="soft">Como sabemos: {report.cdn.evidence}.</p>
           </section>
         )}
 

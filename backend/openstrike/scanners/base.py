@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from ..catalog import Reference
+from ..cdn import Cdn
 from ..netguard import NetGuard
 from ..scope import in_scope
 
@@ -74,6 +75,7 @@ class ModuleResult:
     # Portas que com certeza não estão mais abertas no alvo.
     closed_ports: frozenset[int] = frozenset()
     signs: list[Sign] = field(default_factory=list)
+    cdn: Cdn | None = None
 
     def partial(self, note: str) -> None:
         self.status = "partial"
@@ -100,6 +102,8 @@ class ScanContext:
     known_ports: frozenset[int] = frozenset()
     # Achados de versão com CVE deste alvo, e os endereços (host:porta) onde cada um foi visto por último.
     known_cves: dict[str, frozenset[str]] = field(default_factory=dict)
+    # CDN reconhecido na frente do alvo. O IP, as portas e o TLS são dele, e não do servidor do cliente.
+    cdn: Cdn | None = None
 
     @property
     def full(self) -> bool:

@@ -156,6 +156,8 @@ class Scan(Base):
     error: Mapped[str | None] = mapped_column(Text)
     # Sinais de firewall ou IPS no caminho. Com algum, o resultado não é confiável e não há score.
     interference: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'"), default=list)
+    # Nome e evidência do CDN na frente do alvo. Nulo se nenhum foi reconhecido.
+    cdn: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     requested_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     authorization_confirmed_at: Mapped[datetime]
     cancel_requested: Mapped[bool] = mapped_column(server_default=text("false"), default=False)

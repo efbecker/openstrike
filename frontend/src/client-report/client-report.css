@@ -52,7 +52,8 @@ main > .card:first-child { margin-top: -3rem; }
 .note { max-width: none; margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: 1rem; font-size: 0.875rem; }
 
 .warning { border-color: #d9bd62; background: #fbf2d5; }
-.warning p { margin-top: 0.5rem; }
+.cdn { border-color: #b4c9e2; background: #e6eff9; }
+.warning p, .cdn p { margin-top: 0.5rem; }
 .warning ul { margin-top: 0.25rem; padding-left: 1.25rem; font-size: 0.9rem; }
 
 .overview { display: grid; grid-template-columns: auto 1fr; gap: 1.5rem 3rem; }

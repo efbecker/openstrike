@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from urllib.parse import urljoin, urlsplit
 
 from ..catalog import cwe
+from ..cdn import cache_hint, from_headers
 from ..cves import read_banner
 from ..netguard import Blocked, Unreachable
 from ..scope import InvalidAddress, is_ip, normalize_host, url_host
@@ -150,6 +151,7 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
         _check_versions(result, main)
         walks = [w for w in (secure, plain) if w]
         _collect_software(ctx, result, walks)
+        _detect_cdn(ctx, result, walks)
         _check_cookies(result, walks)
         _check_cors(result, main)
 
@@ -419,6 +421,18 @@ def _collect_software(ctx: ScanContext, result: ModuleResult, walks: list[Walk])
         location = f"{url_host(ctx.host)}:{parts.port or (443 if response.is_https else 80)}"
         for name in ("server", "x-powered-by"):
             result.software += read_banner(response.get(name) or "", location)
+
+
+def _detect_cdn(ctx: ScanContext, result: ModuleResult, walks: list[Walk]) -> None:
+    # Um subdomínio pode passar por outro caminho.
+    headers = [h for w in walks for r in w.responses if urlsplit(r.url).hostname == ctx.host for h in r.headers]
+    result.cdn = from_headers(headers)
+    if not (result.cdn or ctx.cdn) and (hint := cache_hint(headers)):
+        result.facts.append(("Sinal de cache ou proxy", hint))
+        result.notes.append(
+            "A resposta passou por um cache ou proxy que não foi identificado. Se ele não estiver no próprio servidor, "
+            "as portas e o TLS deste relatório são dele."
+        )
 
 
 def _check_cookies(result: ModuleResult, walks: list[Walk]) -> None:

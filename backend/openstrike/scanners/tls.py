@@ -74,7 +74,13 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
         return ModuleResult("tls", "failed", [f"A porta {ctx.https_port} aceita conexões, mas não fala TLS."])
     await progress(0.95, "Conferindo a confiança do certificado")
     trust = await _verify_trust(ctx, ip)
-    return analyze(ctx, data["scan_result"], trust, datetime.now(UTC))
+    result = analyze(ctx, data["scan_result"], trust, datetime.now(UTC))
+    if ctx.cdn:
+        result.notes.append(
+            f"O certificado e os protocolos são os que o {ctx.cdn.name} entrega aos visitantes. Os ajustes são feitos "
+            "no painel dele, e o TLS do servidor de origem não foi verificado."
+        )
+    return result
 
 
 async def _tls_cut(ctx: ScanContext, ip: str) -> bool:

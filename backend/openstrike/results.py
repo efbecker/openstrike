@@ -51,6 +51,7 @@ def _distrust(module: ModuleResult) -> ModuleResult:
 async def save_results(db: AsyncSession, scan: Scan, modules: list[ModuleResult]) -> None:
     now = datetime.now(UTC)
     scan.interference = interference(modules)
+    scan.cdn = next((asdict(m.cdn) for m in modules if m.cdn), None)
     if scan.interference:
         modules = [_distrust(m) for m in modules]
     # Uma tentativa anterior interrompida nunca chega a gravar, mas o delete deixa a função repetível.

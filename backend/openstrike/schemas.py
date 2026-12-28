@@ -159,6 +159,11 @@ class ScanCreateIn(In):
     use_ai: bool = False
 
 
+class CdnOut(BaseModel):
+    name: str
+    evidence: str
+
+
 class ScanOut(Out):
     id: UUID
     target: TargetRef
@@ -169,6 +174,7 @@ class ScanOut(Out):
     score: int | None
     error: str | None
     interference: list[str]
+    cdn: CdnOut | None
     requested_by: UserRef | None
     queued_at: datetime
     started_at: datetime | None

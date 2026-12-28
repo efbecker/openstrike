@@ -45,6 +45,11 @@ export const interferenceText = {
   body: 'Um firewall ou IPS parece ter respondido no lugar do servidor ou bloqueado o OpenStrike. Por isso não há score, e o que não aparece aqui não pode ser considerado seguro.',
   action: 'Para uma visão completa, o cliente deve liberar o IP do OpenStrike no firewall e no IPS. Depois, repita a verificação.',
 }
+export const cdnText = (name: string) => ({
+  title: `Este endereço passa pelo ${name}`,
+  body: `O IP e o TLS vistos aqui são da borda do ${name}, e não do servidor do cliente. As portas não são testadas, porque esses IPs são de terceiros e compartilhados. Os cabeçalhos e o conteúdo são do site e continuam válidos.`,
+  action: 'Para avaliar o servidor, cadastre como outro alvo o IP de origem, informado pelo cliente. Se o servidor só aceitar conexões do CDN, peça para liberarem o IP do OpenStrike.',
+})
 export const cveUrl = (cve: Cve) => `https://nvd.nist.gov/vuln/detail/${cve.id}`
 export const cveCertainty = (cve: Cve) => (cve.confirmed ? 'Confirmada por teste' : 'Possível')
 export const cveScore = (cve: Cve) =>

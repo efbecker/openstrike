@@ -131,6 +131,7 @@ async def build_payload(db: AsyncSession, scan_id: uuid.UUID) -> tuple[dict, dic
         },
         "score": scan.score,
         "interference": [redact(s) for s in scan.interference],
+        "cdn": scan.cdn and {"name": scan.cdn["name"], "evidence": redact(scan.cdn["evidence"])},
         "modules": [
             {"name": m.module, "status": m.status, "notes": [redact(n) for n in m.notes], "facts": pairs(m.facts)}
             for m in scan.modules

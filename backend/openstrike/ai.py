@@ -75,6 +75,9 @@ também falta, os dois achados se somam em `risk_chains`.
 - `interference`: sinais de que um firewall ou IPS atrapalhou a verificação. Se houver algum, o resultado não é \
 confiável e não há score: diga isso logo no início do resumo, recomende liberar o IP do OpenStrike e verificar de \
 novo, e não conclua nada sobre o que não foi visto.
+- `cdn`: o CDN ou cache que fica na frente do alvo, ou nulo. Se houver um, o IP e o TLS vistos são da borda dele, e \
+as portas não foram testadas de propósito, porque os IPs são de terceiros. Não atribua nada disso ao servidor do \
+cliente nem sugira varrer os IPs do CDN: recomende cadastrar o IP de origem. Os cabeçalhos do site continuam válidos.
 - `team_feedback`: avaliações da equipe sobre achados do mesmo tipo. `false_positive` e `wrong_fix` mostram onde \
 análises anteriores erraram. Use para acertar mais, por exemplo usando o servidor web que a equipe usa.
 

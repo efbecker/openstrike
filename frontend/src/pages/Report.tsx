@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleAlert, CircleCheck, CircleMinus, ShieldAlert } from 'lucide-react'
+import { CircleAlert, CircleCheck, CircleMinus, Cloud, ShieldAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { api, type Report, type Scan, type ScanModule, type Severity } from '../api'
@@ -7,7 +7,7 @@ import { AnalysisPanel } from '../components/AnalysisPanel'
 import { DownloadReport } from '../components/DownloadReport'
 import { FindingCard } from '../components/FindingCard'
 import { Button, ButtonLink, Empty, ErrorText, Loading, PageTitle, Panel, Score, SeverityBadge } from '../components/ui'
-import { formatDate, formatDuration, interferenceText, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel } from '../labels'
+import { cdnText, formatDate, formatDuration, interferenceText, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel } from '../labels'
 import { useUser } from '../session'
 
 const isAnalyzing = (report: Report) => report.analysis?.status === 'queued' || report.analysis?.status === 'running'
@@ -34,6 +34,7 @@ export function ReportPage() {
         {duration && `. Durou ${duration}`}
       </PageTitle>
       {!isActive(report) && report.interference.length > 0 && <Interference signs={report.interference} />}
+      {!isActive(report) && report.cdn && <CdnNotice cdn={report.cdn} />}
       {isActive(report) ? (
         <LiveProgress report={report} />
       ) : report.status === 'completed' ? (
@@ -63,6 +64,21 @@ function Interference({ signs }: { signs: string[] }) {
             <li key={sign}>{sign}</li>
           ))}
         </ul>
+      </div>
+    </section>
+  )
+}
+
+function CdnNotice({ cdn }: { cdn: NonNullable<Report['cdn']> }) {
+  const text = cdnText(cdn.name)
+  return (
+    <section aria-label="Aviso de CDN" className="mb-6 flex gap-3 rounded-xl border border-low/30 bg-low-tint p-5">
+      <Cloud className="mt-0.5 size-6 shrink-0 text-low" aria-hidden />
+      <div className="min-w-0">
+        <h2 className="font-bold">{text.title}</h2>
+        <p className="mt-1">{text.body}</p>
+        <p className="mt-2 font-semibold">{text.action}</p>
+        <p className="mt-3 text-sm break-words">Como sabemos: {cdn.evidence}.</p>
       </div>
     </section>
   )

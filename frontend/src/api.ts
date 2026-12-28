@@ -50,6 +50,8 @@ export interface Scan {
   error: string | null
   /** Sinais de firewall ou IPS no caminho. Com algum, o resultado não é confiável e não há score. */
   interference: string[]
+  /** CDN reconhecido na frente do alvo. */
+  cdn: { name: string; evidence: string } | null
   requested_by: UserRef | null
   queued_at: string
   started_at: string | null

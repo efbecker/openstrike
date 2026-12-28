@@ -16,6 +16,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from ..cdn import Cdn
 from ..cves import from_service
 from ..netguard import Blocked, Unreachable
 from ..scope import url_host
@@ -143,6 +144,8 @@ def classify(port: int, service: Service) -> Risky | None:
 
 
 async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
+    if ctx.cdn:
+        return _behind_cdn(ctx, ctx.cdn)
     await progress(0.0, "Preparando a verificação de portas")
     try:
         addresses = await ctx.guard.resolve(ctx.host)
@@ -152,6 +155,19 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
     result = await (_light_scan if ctx.light else _nmap_scan)(ctx, ip, progress)
     if len(addresses) > 1 and result.status != "failed":
         result.notes.append(f"{ctx.host} tem {len(addresses)} endereços IP. Só as portas de {ip} foram verificadas.")
+    return result
+
+
+def _behind_cdn(ctx: ScanContext, cdn: Cdn) -> ModuleResult:
+    """Os IPs de um CDN são de terceiros e compartilhados com outros clientes, então nenhuma porta é testada."""
+    result = ModuleResult("ports", "skipped")
+    result.notes = [
+        f"As portas não foram testadas, porque {ctx.host} passa pelo {cdn.name}. Os IPs são do CDN, que os divide com "
+        "outros clientes: testá-los sairia do escopo autorizado e não diria nada sobre o servidor do cliente.",
+        "Para verificar portas e serviços, cadastre como alvo o IP de origem, informado pelo cliente.",
+    ]
+    if used := sorted(ctx.guard.ports_used(ctx.host)):
+        result.facts.append((f"Portas do site abertas no {cdn.name}", ", ".join(map(str, used))))
     return result
 
 

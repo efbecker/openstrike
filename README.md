@@ -74,7 +74,7 @@ Para instalar a partir de uma cópia local do código, use `sudo ./deploy/instal
 - **Discreto:** cada porta aparece como aberta, fechada (recusou) ou filtrada (sem resposta). Ele raramente dispara um alerta, mas não acha portas fora da lista. Para procurar o inesperado, use o Completo ou o Infra.
 - **Firewall ou IPS na frente:** qualquer varredura ampla pode ser detectada, seja qual for a ferramenta, porque toca muitas portas. Para um resultado fiel no Completo e no Infra, o cliente precisa liberar o IP do OpenStrike.
 - **Resultado não confiável:** se o TLS é cortado no meio, se o site ou as portas param de responder, ou se quase tudo parece aberto, o relatório avisa que provavelmente há um firewall, não dá score e não marca nada como resolvido.
-- **CDN ou proxy:** se o domínio passa por Cloudflare ou parecido, as portas são as do proxy. Cadastre o IP do servidor como alvo.
+- **CDN ou cache na borda:** se o domínio passa por GoCache, Cloudflare, CloudFront ou parecido, o relatório avisa e nenhum perfil testa as portas, porque os IPs são de terceiros. O TLS mostrado é o do CDN, e os cabeçalhos do site continuam valendo. Para avaliar o servidor, cadastre o IP de origem, informado pelo cliente, como outro alvo.
 - **O que não cobre:** UDP e falhas dos serviços encontrados. O resultado vale para quem acessa a partir do servidor do OpenStrike.
 
 ## Ligar o Claude
