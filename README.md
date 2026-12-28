@@ -13,6 +13,7 @@ Auditoria defensiva de segurança para sites e servidores autorizados. O OpenStr
 - Verificação de **portas TCP**, com o `nmap`: o que está aberto, qual serviço responde e o que não deveria estar exposto, como bancos de dados, RDP e SMB. Com a lista de portas esperadas de cada alvo, o relatório avisa quando surge uma porta nova.
 - **CVEs** ligados aos achados, com a NVD (NIST) como fonte e a CISA KEV para marcar o que já é explorado. Só aparecem quando há confiança, e como "possível" quando só a versão bate. Problemas de configuração mostram o CWE, o tipo de fraqueza.
 - Progresso ao vivo, score de 0 a 100 e relatório com status de correção.
+- **Comparação com a verificação anterior** do mesmo alvo e perfil: variação do score e o que foi resolvido, o que é novo e o que continua. Se uma das duas não for confiável, o relatório diz o motivo e não compara.
 - **Relatório para o cliente** em um arquivo HTML único, que abre sem internet e não leva avaliações nem comentários da equipe.
 - **Análise pelo Claude**, opcional: resumo executivo, prioridades, riscos combinados e correção para cada achado, separados da evidência.
 - Avaliação da equipe em cada achado: útil, falso positivo ou correção errada. Ela serve de exemplo para as próximas análises.

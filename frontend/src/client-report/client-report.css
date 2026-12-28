@@ -64,6 +64,16 @@ main > .card:first-child { margin-top: -3rem; }
 .counts li { border-radius: 0.5rem; background: var(--tint); color: var(--tone); padding: 0.4rem 0.8rem; font-weight: 600; }
 .counts b { font-size: 1.25rem; }
 
+.comparison .change { margin-top: 0.5rem; font-size: 1.9rem; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.comparison .change span { font-size: 1.25rem; }
+.comparison .strong { margin-top: 0.75rem; }
+.comparison .reasons { margin-top: 0.25rem; padding-left: 1.25rem; }
+.comparison h3.bad { color: #a3213a; }
+.comparison h3.good { color: #256b3a; }
+.comparison .index { margin-top: 0; }
+.comparison .what { flex: 1; }
+.comparison small { display: block; color: var(--soft); font-size: 0.875rem; }
+
 .steps { display: grid; gap: 0.75rem; margin-top: 0.75rem; padding-left: 1.4rem; }
 .steps ::marker { color: var(--brand); font-weight: 700; }
 .plain { display: grid; gap: 0.75rem; margin-top: 0.75rem; list-style: none; }

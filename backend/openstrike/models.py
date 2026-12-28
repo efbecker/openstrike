@@ -187,6 +187,8 @@ class ScanModule(Base):
     notes: Mapped[list[str]] = mapped_column(JSONB)
     facts: Mapped[list[dict]] = mapped_column(JSONB)
     checks_evaluated: Mapped[list[str]] = mapped_column(JSONB)
+    # Achados, pela identidade, que o módulo confirmou que sumiram mesmo sem concluir a checagem inteira.
+    findings_cleared: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'"), default=list)
 
 
 class Finding(Base):

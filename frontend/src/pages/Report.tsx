@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { api, type Report, type Scan, type ScanModule, type Severity } from '../api'
 import { AnalysisPanel } from '../components/AnalysisPanel'
+import { ComparisonPanel } from '../components/ComparisonPanel'
 import { DownloadReport } from '../components/DownloadReport'
 import { FindingCard } from '../components/FindingCard'
 import { Button, ButtonLink, Empty, ErrorText, Loading, PageTitle, Panel, Score, SeverityBadge } from '../components/ui'
@@ -149,7 +150,10 @@ function Results({ report }: { report: Report }) {
   const groups = SEVERITIES.map((severity) => ({ severity, items: report.findings.filter((f) => f.severity === severity) }))
   const incomplete = report.modules.some((m) => m.status === 'partial' || m.status === 'failed')
   const unreliable = report.interference.length > 0
-  const change = report.score !== null && report.previous_score !== null ? report.score - report.previous_score : null
+  const show = (id: string) => {
+    setFilter(null)
+    setShown({ id })
+  }
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[18rem_1fr]">
       <aside className="space-y-5 lg:sticky lg:top-6">
@@ -161,11 +165,6 @@ function Results({ report }: { report: Report }) {
           {report.score !== null && <p className="mt-2 font-semibold">{incomplete ? 'Resultado parcial' : scoreTone(report.score).label}</p>}
           {unreliable && <p className="mt-2 font-semibold">Resultado não confiável</p>}
           {incomplete && !unreliable && <p className="mt-1 text-sm text-soft">Parte da verificação não terminou, então o score real pode ser menor.</p>}
-          {change !== null && (
-            <p className="mt-1 text-sm text-soft">
-              {change === 0 ? 'Igual à verificação anterior.' : `${Math.abs(change)} ${Math.abs(change) === 1 ? 'ponto' : 'pontos'} ${change > 0 ? 'a mais' : 'a menos'} que na anterior.`}
-            </p>
-          )}
         </Panel>
         <DownloadReport report={report} />
         <Panel>
@@ -178,13 +177,8 @@ function Results({ report }: { report: Report }) {
         </Panel>
       </aside>
       <div className="min-w-0">
-        <AnalysisPanel
-          report={report}
-          onShow={(id) => {
-            setFilter(null)
-            setShown({ id })
-          }}
-        />
+        {report.comparison && <ComparisonPanel report={report} comparison={report.comparison} onShow={show} />}
+        <AnalysisPanel report={report} onShow={show} />
         {report.findings.length === 0 ? (
           <Panel>
             <Empty title="Nenhum problema encontrado">

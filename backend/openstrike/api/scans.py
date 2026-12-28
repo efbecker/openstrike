@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from ..analysis import active_provider
+from ..comparison import compare
 from ..config import get_settings
 from ..db import session_factory
 from ..models import SEVERITIES, AiAnalysis, Finding, FindingFeedback, FindingOccurrence, Scan, Target
@@ -111,10 +112,9 @@ async def get_report(scan_id: UUID, user: CurrentUser, db: Db) -> ReportOut:
         select(FindingFeedback).where(FindingFeedback.occurrence_id.in_([o.id for o in occurrences]))
     ):
         feedback[item.occurrence_id].append(item)
-    previous = await db.scalar(
-        select(Scan)
+    has_previous = await db.scalar(
+        select(Scan.id)
         .where(Scan.target_id == scan.target_id, Scan.status == "completed", Scan.queued_at < scan.queued_at)
-        .order_by(Scan.queued_at.desc())
         .limit(1)
     )
 
@@ -138,7 +138,9 @@ async def get_report(scan_id: UUID, user: CurrentUser, db: Db) -> ReportOut:
             references=o.references,  # type: ignore[arg-type]
             status=o.finding.status,  # type: ignore[arg-type]
             first_seen_at=o.finding.first_seen_at,
-            is_new=previous is not None and scan.started_at is not None and o.finding.first_seen_at >= scan.started_at,
+            is_new=has_previous is not None
+            and scan.started_at is not None
+            and o.finding.first_seen_at >= scan.started_at,
             my_feedback=FeedbackOut(verdict=mine.verdict, comment=mine.comment) if mine else None,  # type: ignore[arg-type]
             feedback_counts=dict(Counter(f.verdict for f in feedback[o.id])),
         )
@@ -149,7 +151,7 @@ async def get_report(scan_id: UUID, user: CurrentUser, db: Db) -> ReportOut:
         ai_available=await active_provider(db) is not None,
         modules=[ModuleOut.model_validate(m) for m in scan.modules],
         findings=[to_finding(o) for o in occurrences],
-        previous_score=previous.score if previous and previous.profile == scan.profile else None,
+        comparison=await compare(db, scan, occurrences),
     )
 
 

@@ -284,12 +284,35 @@ class AnalysisOut(Out):
     finished_at: datetime | None
 
 
+class ComparedFindingOut(BaseModel):
+    title: str
+    severity: str
+    occurrence_id: UUID | None = None  # nulo se o achado não está no scan atual
+    previous_severity: str | None = None  # só se mudou
+    untested_before: bool = False  # a verificação anterior não fez esta checagem
+
+
+class ComparisonOut(BaseModel):
+    """Com algum motivo em `reasons`, os dois scans não são comparáveis e as listas ficam vazias."""
+
+    previous_id: UUID
+    previous_profile: str
+    previous_at: datetime
+    previous_score: int | None
+    reasons: list[str]
+    new: list[ComparedFindingOut] = []
+    worse: list[ComparedFindingOut] = []
+    resolved: list[ComparedFindingOut] = []
+    unconfirmed: list[ComparedFindingOut] = []  # sumiram, mas nada mostrou que foram corrigidos
+    same: list[ComparedFindingOut] = []
+
+
 class ReportOut(ScanOut):
     analysis: AnalysisOut | None
     ai_available: bool
     modules: list[ModuleOut]
     findings: list[FindingOut]
-    previous_score: int | None
+    comparison: ComparisonOut | None
 
 
 class FindingStatusIn(In):

@@ -1,4 +1,4 @@
-import type { Cve, FindingReview, FindingStatus, Profile, ScanModule, ScanStatus, Severity, Verdict } from './api'
+import type { ComparedFinding, Comparison, Cve, FindingReview, FindingStatus, Profile, ScanModule, ScanStatus, Severity, Verdict } from './api'
 
 export const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low', 'info']
 
@@ -50,6 +50,24 @@ export const cdnText = (name: string) => ({
   body: `O IP e o TLS vistos aqui são da borda do ${name}, e não do servidor do cliente. As portas não são testadas, porque esses IPs são de terceiros e compartilhados. Os cabeçalhos e o conteúdo são do site e continuam válidos.`,
   action: 'Para avaliar o servidor, cadastre como outro alvo o IP de origem, informado pelo cliente. Se o servidor só aceitar conexões do CDN, peça para liberarem o IP do OpenStrike.',
 })
+/** Os grupos da comparação que têm itens, com o que piorou primeiro. */
+export const comparisonGroups = (c: Comparison) =>
+  [
+    { key: 'new', title: 'Novos', hint: null, tone: 'bad', items: c.new },
+    { key: 'worse', title: 'Ficaram mais graves', hint: null, tone: 'bad', items: c.worse },
+    { key: 'resolved', title: 'Resolvidos', hint: null, tone: 'good', items: c.resolved },
+    { key: 'unconfirmed', title: 'Sem confirmação', hint: 'Não apareceram desta vez, mas o teste não conseguiu mostrar que foram corrigidos. O score não conta com eles.', tone: 'plain', items: c.unconfirmed },
+    { key: 'same', title: 'Continuam', hint: null, tone: 'plain', items: c.same },
+  ].filter((group) => group.items.length > 0)
+export const comparedNote = (item: ComparedFinding) =>
+  item.previous_severity ? `antes era ${severityLabel[item.previous_severity].toLowerCase()}` : item.untested_before ? 'a anterior não testou este item' : null
+export function scoreChange(before: number, now: number) {
+  const change = now - before
+  return {
+    text: change > 0 ? `+${change}` : change < 0 ? `−${-change}` : 'sem mudança',
+    tone: change > 0 ? 'text-good' : change < 0 ? 'text-critical' : 'text-soft',
+  }
+}
 export const cveUrl = (cve: Cve) => `https://nvd.nist.gov/vuln/detail/${cve.id}`
 export const cveCertainty = (cve: Cve) => (cve.confirmed ? 'Confirmada por teste' : 'Possível')
 export const cveScore = (cve: Cve) =>

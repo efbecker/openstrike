@@ -66,6 +66,7 @@ async def save_results(db: AsyncSession, scan: Scan, modules: list[ModuleResult]
                 notes=[_clean(n) for n in module.notes],
                 facts=_pairs(module.facts),
                 checks_evaluated=sorted(module.evaluated),
+                findings_cleared=sorted(_clean(k) for k in module.cleared),
             )
         )
 

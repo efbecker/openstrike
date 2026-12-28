@@ -25,6 +25,7 @@ backend/
     cdn.py          reconhece CDN na frente do alvo, com a lista de serviços
     netguard.py     proteção anti-SSRF
     scope.py        leitura do endereço e regra de escopo
+    comparison.py   compara um scan com o anterior do mesmo perfil
     results.py      gravação do resultado e ciclo de vida dos achados
     scoring.py      cálculo do score
     worker.py       fila e execução
@@ -59,6 +60,8 @@ deploy/             instalador, Apache e systemd
 **Anti-SSRF.** Cada conexão resolve o nome, valida o IP e conecta no próprio IP validado, inclusive a cada redirecionamento. Loopback e metadados de nuvem só abrem se a faixa liberada estiver dentro deles, então liberar uma rede ampla não os expõe. Redirecionamento para fora do escopo não é seguido.
 
 **Falha não é aprovação.** Cada módulo informa quais checagens concluiu. Um problema só é marcado como resolvido se a checagem dele rodou e não o encontrou. Se parte falhou, o relatório avisa que o score é parcial.
+
+**Comparação só entre iguais.** `comparison.py` compara o scan com o anterior do mesmo alvo e perfil, na hora de abrir o relatório, pela identidade do achado. Não há variação se um dos dois teve firewall, CDN ou módulo incompleto: sai o motivo. Um achado que sumiu só entra em "Resolvidos" se a checagem dele rodou (`checks_evaluated`) ou se o módulo confirmou aquele achado (`findings_cleared`). Senão, fica em "Sem confirmação", como quando o servidor passa a esconder a versão.
 
 **Risco aceito persiste.** O status fica no achado, e não no scan. O achado reabre se a severidade aumentar.
 

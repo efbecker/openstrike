@@ -1,9 +1,9 @@
-import type { Analysis, Cve, Finding, FindingReview, Report, ScanModule, Severity } from '../api'
-import { assessmentLabel, cdnText, cveCertainty, cveScore, cveUrl, formatDate, formatDuration, interferenceText, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel, statusLabel } from '../labels'
+import type { Analysis, Comparison, Cve, Finding, FindingReview, Report, ScanModule, Severity } from '../api'
+import { assessmentLabel, cdnText, comparedNote, comparisonGroups, cveCertainty, cveScore, cveUrl, formatDate, formatDuration, interferenceText, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreChange, scoreTone, severityLabel, statusLabel } from '../labels'
 
 /**
  * O relatório que vai para o cliente. Fica de fora o que é só da equipe: quem pediu a verificação, avaliações, comentários,
- * histórico, motivo de risco aceito e a comparação com verificações anteriores.
+ * histórico e motivo de risco aceito.
  */
 export function ClientReport({ report, analysis }: { report: Report; analysis: Analysis | null }) {
   const { target, findings, modules, score } = report
@@ -105,6 +105,8 @@ export function ClientReport({ report, analysis }: { report: Report; analysis: A
             </p>
           </div>
         </section>
+
+        {report.comparison && <ComparisonSection comparison={report.comparison} score={score} numbers={numbers} />}
 
         {result && (
           <section className="card">
@@ -245,6 +247,59 @@ function Cves({ items }: { items: Cve[] }) {
         ))}
       </ul>
     </>
+  )
+}
+
+function ComparisonSection({ comparison, score, numbers }: { comparison: Comparison; score: number | null; numbers: Map<string, number> }) {
+  const comparable = comparison.reasons.length === 0
+  const before = comparison.previous_score
+  const change = comparable && before !== null && score !== null ? scoreChange(before, score) : null
+  const groups = comparisonGroups(comparison)
+  return (
+    <section className="card comparison">
+      <h2>Comparação com a verificação anterior</h2>
+      {change && (
+        <p className="change">
+          {before} → {score} <span className={change.tone}>({change.text})</span>
+        </p>
+      )}
+      <p className="soft">
+        Anterior: {formatDate(comparison.previous_at)}, perfil {profileLabel[comparison.previous_profile]}.
+      </p>
+      {!comparable && (
+        <>
+          <p className="strong">As duas verificações não são comparáveis, então não mostramos a variação.</p>
+          <ul className="reasons">
+            {comparison.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {comparable && groups.length === 0 && <p>Nenhum problema nas duas verificações.</p>}
+      {groups.map((group) => (
+        <section key={group.key}>
+          <h3 className={group.tone}>
+            {group.title} ({group.items.length})
+          </h3>
+          {group.hint && <p className="soft">{group.hint}</p>}
+          <ul className="index">
+            {group.items.map((item, index) => {
+              const note = comparedNote(item)
+              return (
+                <li key={item.occurrence_id ?? index}>
+                  <span className="what">
+                    {item.occurrence_id ? <a href={`#achado-${numbers.get(item.occurrence_id)}`}>{item.title}</a> : item.title}
+                    {note && <small>{note}</small>}
+                  </span>
+                  <Badge severity={item.severity} />
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ))}
+    </section>
   )
 }
 

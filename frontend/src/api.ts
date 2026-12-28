@@ -129,12 +129,36 @@ export interface AiConnection {
   models: { id: string; name: string }[]
   model: string
 }
+export interface ComparedFinding {
+  title: string
+  severity: Severity
+  /** Nulo se o achado não está nesta verificação. */
+  occurrence_id: string | null
+  /** Só se a severidade mudou. */
+  previous_severity: Severity | null
+  /** A verificação anterior não fez esta checagem. */
+  untested_before: boolean
+}
+/** Com algum motivo em `reasons`, as duas verificações não são comparáveis e as listas ficam vazias. */
+export interface Comparison {
+  previous_id: string
+  previous_profile: Profile
+  previous_at: string
+  previous_score: number | null
+  reasons: string[]
+  new: ComparedFinding[]
+  worse: ComparedFinding[]
+  resolved: ComparedFinding[]
+  /** Sumiram, mas nada mostrou que foram corrigidos. */
+  unconfirmed: ComparedFinding[]
+  same: ComparedFinding[]
+}
 export interface Report extends Scan {
   analysis: Analysis | null
   ai_available: boolean
   modules: ScanModule[]
   findings: Finding[]
-  previous_score: number | null
+  comparison: Comparison | null
 }
 export interface FindingEvent {
   id: number
