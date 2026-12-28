@@ -78,7 +78,7 @@ deploy/             instalador, Apache e systemd
 
 **Portas com nmap.** O nmap roda sem root, por conexão TCP comum (`-sT`), de 300 a 500 tentativas por segundo, sobre o IP que o NetGuard validou. Primeiro acha as portas abertas e depois identifica só os serviços delas. O que o serviço responde vale mais que o número da porta. Fica por último na verificação, para um bloqueio do alvo não atrapalhar os outros módulos.
 
-**Porta que não responde não é porta fechada.** Se nenhuma porta responde, se quase todas parecem abertas ou se o alvo para de responder no meio, o resultado é parcial e nada é dado como resolvido. O perfil Completo sempre testa de novo as portas de achados anteriores, para não dar por fechada uma porta que só o Infra testaria.
+**Porta que não responde não é porta fechada.** Se nenhuma porta responde, se quase todas parecem abertas ou se há sinal de bloqueio, o resultado é parcial e nada é dado como resolvido. Para achar esse sinal, até 20 portas que responderam e 200 que não responderam são testadas de novo, a 50 por segundo: se metade das primeiras se cala, ou se duas ou mais das outras respondem, há bloqueio, limite de conexões ou perda de pacotes. É uma amostra, então um bloqueio curto e parcial ainda pode escapar. O perfil Completo sempre testa de novo as portas de achados anteriores, para não dar por fechada uma porta que só o Infra testaria.
 
 **Licença do nmap.** A licença dele (NPSL) restringe o uso dentro de produtos comerciais. O OpenStrike não o distribui: o instalador usa o pacote do Debian. Avalie a licença antes de vender o sistema.
 

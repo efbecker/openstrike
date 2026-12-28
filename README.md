@@ -67,6 +67,8 @@ Para instalar a partir de uma cópia local do código, use `sudo ./deploy/instal
 
 - **Autorização:** a verificação de portas pode gerar alerta no cliente e reclamação ao provedor da VPS. Tenha a autorização por escrito e confira as regras do provedor.
 - **Portas esperadas:** em **Alvos**, use o botão **Portas**. Um serviço de risco, como um banco de dados, continua no relatório mesmo que a porta esteja na lista. Para manter assim, marque como risco aceito.
+- **Contagem:** o relatório mostra quantas portas foram testadas, em quanto tempo, e quantas estavam abertas, fechadas ou sem resposta. Muitas sem resposta é normal quando há um firewall.
+- **Sinal de bloqueio:** no fim, uma amostra é testada de novo, mais devagar. Se o resultado mudar, o relatório avisa, fica parcial e nenhuma porta é dada como fechada. Libere o IP do OpenStrike no firewall do cliente e repita.
 - **CDN ou proxy:** se o domínio passa por Cloudflare ou parecido, as portas são as do proxy. Cadastre o IP do servidor como alvo.
 - **O que não cobre:** UDP e falhas dos serviços encontrados. O resultado vale para quem acessa a partir do servidor do OpenStrike.
 

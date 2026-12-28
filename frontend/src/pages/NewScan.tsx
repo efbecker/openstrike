@@ -19,7 +19,7 @@ const profiles: { id: Profile; time: string; text: string }[] = [
   },
   {
     id: 'infra',
-    time: 'De 5 a 15 minutos',
+    time: 'De 3 a 10 minutos',
     text: 'Tudo do Completo, mas com todas as 65.535 portas TCP. Serve também para servidores sem site.',
   },
 ]

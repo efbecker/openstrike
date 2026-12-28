@@ -65,6 +65,12 @@ export const actionLabel = (action: string) => actions[action] ?? action
 const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 export const formatDate = (iso: string | null) => (iso ? dateTime.format(new Date(iso)) : '—')
 
+export function formatDuration(start: string | null, end: string | null) {
+  if (!start || !end) return null
+  const seconds = Math.max(1, Math.round((Date.parse(end) - Date.parse(start)) / 1000))
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`
+}
+
 export function scoreTone(score: number): { text: string; label: string } {
   if (score < 40) return { text: 'text-critical', label: 'Precisa de ação agora' }
   if (score < 70) return { text: 'text-high', label: 'Precisa de atenção' }

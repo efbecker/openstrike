@@ -7,7 +7,7 @@ import { AnalysisPanel } from '../components/AnalysisPanel'
 import { DownloadReport } from '../components/DownloadReport'
 import { FindingCard } from '../components/FindingCard'
 import { Button, ButtonLink, Empty, ErrorText, Loading, PageTitle, Panel, Score, SeverityBadge } from '../components/ui'
-import { formatDate, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel } from '../labels'
+import { formatDate, formatDuration, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel } from '../labels'
 import { useUser } from '../session'
 
 const isAnalyzing = (report: Report) => report.analysis?.status === 'queued' || report.analysis?.status === 'running'
@@ -23,6 +23,7 @@ export function ReportPage() {
   })
   if (error && !report) return <ErrorText error={error} />
   if (!report) return <Loading />
+  const duration = formatDuration(report.started_at, report.finished_at)
   const again = <ButtonLink variant="secondary" to={`/verificacoes/nova?alvo=${report.target.id}`}>Verificar de novo</ButtonLink>
   return (
     <>
@@ -30,6 +31,7 @@ export function ReportPage() {
         {report.target.address !== report.target.name && `${report.target.address}, `}perfil {profileLabel[report.profile]},{' '}
         {formatDate(report.queued_at)}
         {report.requested_by && `, por ${report.requested_by.name}`}
+        {duration && `. Durou ${duration}`}
       </PageTitle>
       {isActive(report) ? (
         <LiveProgress report={report} />

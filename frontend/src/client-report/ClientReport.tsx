@@ -1,5 +1,5 @@
 import type { Analysis, Finding, FindingReview, Report, ScanModule, Severity } from '../api'
-import { assessmentLabel, formatDate, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel, statusLabel } from '../labels'
+import { assessmentLabel, formatDate, formatDuration, moduleLabel, moduleStatusLabel, profileLabel, SEVERITIES, scoreTone, severityLabel, statusLabel } from '../labels'
 
 /**
  * O relatório que vai para o cliente. Fica de fora o que é só da equipe: quem pediu a verificação, avaliações, comentários,
@@ -8,6 +8,7 @@ import { assessmentLabel, formatDate, moduleLabel, moduleStatusLabel, profileLab
 export function ClientReport({ report, analysis }: { report: Report; analysis: Analysis | null }) {
   const { target, findings, modules, score } = report
   const result = analysis?.result
+  const duration = formatDuration(report.started_at, report.finished_at)
   const incomplete = modules.some((m) => m.status === 'partial' || m.status === 'failed')
   const numbers = new Map(findings.map((f, index) => [f.occurrence_id, index + 1]))
   const titles = new Map(findings.map((f) => [f.occurrence_id, f.title]))
@@ -36,6 +37,7 @@ export function ClientReport({ report, analysis }: { report: Report; analysis: A
           <p className="meta">
             {target.address !== target.name && <span>{target.address}</span>}
             <span>Verificado em {formatDate(report.finished_at ?? report.queued_at)}</span>
+            {duration && <span>Duração: {duration}</span>}
             <span>Perfil {profileLabel[report.profile]}</span>
           </p>
         </div>

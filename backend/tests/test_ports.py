@@ -1,5 +1,6 @@
 """Portas: regras com o XML do nmap e verificações de verdade contra portas locais."""
 
+import re
 import socket
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
@@ -12,7 +13,7 @@ from openstrike.catalog import CATALOG
 from openstrike.netguard import NetGuard
 from openstrike.scanners import ports
 from openstrike.scanners.base import ModuleResult, ScanContext
-from openstrike.scanners.ports import CHECKS, Service
+from openstrike.scanners.ports import CHECKS, SILENT, Service
 
 from .conftest import Site
 from .test_api import add_target
@@ -28,7 +29,7 @@ def ctx(**extra: object) -> ScanContext:
 
 
 def check(open_ports: dict[int, Service], ip: str = PUBLIC, **extra: object) -> ModuleResult:
-    return ports.analyze(ctx(**extra), ip, sorted(open_ports), open_ports, answered=True)
+    return ports.analyze(ctx(**extra), ip, dict.fromkeys(open_ports, "open"), open_ports)
 
 
 def test_infra_covers_every_port_once() -> None:
@@ -80,21 +81,47 @@ def test_expected_ports() -> None:
 
 
 def test_doubtful_results_never_resolve_findings() -> None:
-    silent = ports.analyze(ctx(), PUBLIC, [], {}, answered=False)
-    everything_open = ports.analyze(ctx(), PUBLIC, list(range(1, 1001)), {}, answered=True)
-    blocked_midway = ports.analyze(ctx(), PUBLIC, [22, 3306], {}, answered=True)
-    for result in (silent, everything_open, blocked_midway):
+    silent = ports.analyze(ctx(), PUBLIC, {22: SILENT}, {})
+    everything_open = ports.analyze(ctx(), PUBLIC, dict.fromkeys(range(1, 1001), "open"), {})
+    blocked_midway = ports.analyze(ctx(), PUBLIC, {22: "open", 3306: "open"}, {})
+    doubtful = ports.analyze(ctx(), PUBLIC, {22: "open"}, {22: Service()}, ["Sinal de bloqueio."])
+    for result in (silent, everything_open, blocked_midway, doubtful):
         assert (result.status, result.evaluated) == ("partial", set())
     assert everything_open.findings == []
-    assert ports.analyze(ctx(), PUBLIC, [], {}, answered=True).evaluated == CHECKS
+    assert ports.analyze(ctx(), PUBLIC, {22: "closed"}, {}).evaluated == CHECKS
 
 
-def test_only_a_reply_counts_as_answer() -> None:
-    def xml(state: str) -> ET.Element:
-        return ET.fromstring(f'<r><host><ports><extraports state="{state}" count="9"/></ports></host></r>')
+def test_states_come_from_listed_and_grouped_ports() -> None:
+    root = ET.fromstring(
+        '<r><extraports state="closed"><extrareasons ports="1-3,7"/></extraports>'
+        '<extraports state="filtered"><extrareasons ports="9"/><extrareasons ports="11-12"/></extraports>'
+        '<port portid="22"><state state="open"/></port><port portid="25"><state state="filtered"/></port></r>'
+    )
+    states = ports._states(root)
+    assert states == {
+        **dict.fromkeys((1, 2, 3, 7), "closed"),
+        **dict.fromkeys((9, 11, 12, 25), SILENT),
+        22: "open",
+    }
+    assert ports.summary(states, 131.4) == (
+        "9 portas TCP testadas em 2 min 11 s. Abertas: 1. Fechadas: 4. Sem resposta ou bloqueadas: 4."
+    )
 
-    assert ports._answered(xml("closed"))
-    assert not ports._answered(xml("filtered"))
+
+@pytest.mark.parametrize(
+    ("again", "signs"),
+    [
+        ({22: "open", 23: "closed", 80: SILENT, 81: SILENT}, 0),
+        ({22: "closed", 23: "closed", 80: "closed", 81: SILENT}, 0),  # uma resposta tardia é perda comum
+        ({22: "open", 23: "closed", 80: "closed", 81: "open", 82: "closed"}, 0),  # todas testadas de novo
+        ({22: SILENT, 23: "closed", 80: SILENT, 81: SILENT}, 1),
+        ({22: "open", 23: "closed", 80: "closed", 81: "open"}, 1),
+        ({22: SILENT, 23: SILENT, 80: "closed", 81: "closed"}, 2),
+    ],
+)
+def test_blocking_signs(again: dict[int, str], signs: int) -> None:
+    before = {22: "open", 23: "closed", 80: SILENT, 81: SILENT, 82: SILENT}
+    assert len(ports.blocking_signs(before, again)) == signs
 
 
 async def test_blocked_address_is_never_scanned(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,6 +145,10 @@ async def test_real_scan_finds_and_later_resolves_a_port(
     monkeypatch.setattr(ports, "ALL_PORTS", (str(server.port),))
     target_id = await add_target(admin, expected_ports=[22])
     report = await run(admin, target_id, profile="infra")
+    note = report["modules"][0]["notes"][0]
+    assert re.fullmatch(
+        r"1 portas TCP testadas em \d+ s\. Abertas: 1\. Fechadas: 0\. Sem resposta ou bloqueadas: 0\.", note
+    )
     title = f"Porta {server.port} aberta fora do esperado"
     assert (report["status"], [f["title"] for f in report["findings"]]) == ("completed", [title])
     assert {"label": "Serviço identificado", "value": "http"} in report["findings"][0]["evidence"]

@@ -7,7 +7,11 @@ Ele recebe sempre um IP já validado pelo NetGuard, com argumentos em lista.
 import asyncio
 import contextlib
 import ipaddress
+import random
+import time
 import xml.etree.ElementTree as ET
+from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ..netguard import Blocked, Unreachable
@@ -24,6 +28,11 @@ MAX_OPEN = 200
 _BASE = ("nmap", "--unprivileged", "-sT", "-Pn", "-n", "-T3", "-oX", "-")
 # O mínimo evita que um firewall que ignora pacotes faça a verificação durar horas.
 _PACE = ("--min-rate", "300", "--max-rate", "500", "--max-retries", "1")
+# Conferência no fim da varredura, para perceber se um firewall bloqueou ou limitou o OpenStrike.
+_RECHECK_PACE = ("--max-rate", "50", "--max-retries", "1")
+RECHECK_ANSWERED = 20
+RECHECK_SILENT = 200
+SILENT = "silent"  # sem resposta, ou recusada por um firewall no caminho
 _MISSING = "O nmap não está instalado no servidor. Rode o instalador do OpenStrike de novo."
 _UNKNOWN = ("", "unknown", "tcpwrapped")
 
@@ -123,26 +132,44 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
     ip = addresses[0]
     infra = ctx.profile == "infra"
     label = "Procurando portas abertas" + (" (todas as 65.535)" if infra else "")
-    found = []
+    started = time.monotonic()
+    states: dict[int, str] = {}
+    planned = 0
     try:
         parts = ALL_PORTS if infra else (await _common_ports(ctx),)
         for done, part in enumerate(parts):
             await progress(0.8 * done / len(parts), label)
-            found.append(await _nmap([*_PACE, "-p", part], ip, DISCOVERY_TIMEOUT))
+            found = await _nmap([*_PACE, "-p", part], ip, DISCOVERY_TIMEOUT)
+            states |= _states(found)
+            planned += int(found.find("scaninfo").get("numservices"))  # type: ignore[union-attr, arg-type]
     except NmapError as exc:
         return ModuleResult("ports", "failed", [str(exc)])
-    open_ports = sorted({port for part in found for port in _open_ports(part)})
+    doubts = []
+    if len(states) != planned:
+        doubts.append(f"O nmap só deu resultado para {_number(len(states))} das {_number(planned)} portas.")
+    if any(state != SILENT for state in states.values()):
+        await progress(0.8, "Conferindo se houve bloqueio")
+        try:
+            again = _states(await _nmap([*_RECHECK_PACE, "-p", _sample(states)], ip, DISCOVERY_TIMEOUT))
+        except NmapError as exc:
+            doubts.append(f"Não foi possível conferir se houve bloqueio. {exc}")
+        else:
+            doubts += blocking_signs(states, again)
+            # O que só respondeu agora também entra no resultado.
+            states |= {port: state for port, state in again.items() if states[port] == SILENT}
+    open_ports = _open(states)
 
     services: dict[int, Service] | None = {}
     problem = ""
     if 0 < len(open_ports) <= MAX_OPEN:
-        await progress(0.8, "Identificando os serviços encontrados")
+        await progress(0.85, "Identificando os serviços encontrados")
         try:
             wanted = ",".join(map(str, open_ports))
             services = _services(await _nmap(["-sV", "--version-light", "-p", wanted], ip, VERSION_TIMEOUT))
         except NmapError as exc:
             services, problem = None, str(exc)
-    result = analyze(ctx, ip, open_ports, services, answered=any(map(_answered, found)))
+    result = analyze(ctx, ip, states, services, doubts)
+    result.notes.insert(0, summary(states, time.monotonic() - started))
     if problem:
         result.partial(f"As portas foram encontradas, mas os serviços não foram identificados. {problem}")
     if len(addresses) > 1:
@@ -151,17 +178,19 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
 
 
 def analyze(
-    ctx: ScanContext, ip: str, open_ports: list[int], services: dict[int, Service] | None, *, answered: bool
+    ctx: ScanContext,
+    ip: str,
+    states: dict[int, str],
+    services: dict[int, Service] | None,
+    doubts: Sequence[str] = (),
 ) -> ModuleResult:
-    """`services` nulo: a identificação falhou. `answered`: alguma porta respondeu, aberta ou fechada."""
-    everything = ctx.profile == "infra"
+    """`services` nulo: a identificação falhou. `doubts`: motivos para não confiar que as portas ausentes fecharam."""
     result = ModuleResult("ports")
-    result.facts = [
-        ("IP verificado", ip),
-        ("Portas testadas", "Todas as 65.535 TCP" if everything else "As 1.000 TCP mais comuns e as de maior risco"),
-        ("Portas abertas", str(len(open_ports))),
-    ]
-    if not answered:
+    result.facts = [("IP verificado", ip)]
+    open_ports = _open(states)
+    for doubt in doubts:
+        result.partial(doubt)
+    if all(state == SILENT for state in states.values()):
         # Bloqueio do scanner e servidor sem portas abertas são iguais vistos daqui, então nada é dado como resolvido.
         result.partial(
             f"Nenhuma porta de {ip} respondeu. O servidor pode estar fora do ar ou um firewall pode estar "
@@ -196,12 +225,61 @@ def analyze(
     if services is None:
         return result
     if open_ports and not services:
-        result.partial(
-            "O servidor parou de responder durante a verificação. Um firewall pode ter bloqueado o OpenStrike."
-        )
+        if not doubts:
+            result.partial(
+                "O servidor parou de responder durante a verificação. Um firewall pode ter bloqueado o OpenStrike."
+            )
         return result
-    result.evaluated |= CHECKS
+    if not doubts:
+        result.evaluated |= CHECKS
     return result
+
+
+def summary(states: dict[int, str], seconds: float) -> str:
+    """O que foi mesmo testado, contado a partir da resposta do nmap."""
+    count = Counter(states.values())
+    minutes, rest = divmod(round(seconds), 60)
+    duration = f"{minutes} min {rest} s" if minutes else f"{rest} s"
+    return (
+        f"{_number(len(states))} portas TCP testadas em {duration}. Abertas: {_number(count['open'])}. "
+        f"Fechadas: {_number(count['closed'])}. Sem resposta ou bloqueadas: {_number(count[SILENT])}."
+    )
+
+
+def _number(value: int) -> str:
+    return f"{value:,}".replace(",", ".")
+
+
+def _sample(states: dict[int, str]) -> str:
+    """Portas para testar de novo, devagar: algumas que responderam e algumas que não."""
+    chosen = []
+    for silent, size in ((False, RECHECK_ANSWERED), (True, RECHECK_SILENT)):
+        group = [port for port, state in states.items() if (state == SILENT) is silent]
+        chosen += random.sample(group, min(size, len(group)))  # noqa: S311
+    return ",".join(map(str, sorted(chosen)))
+
+
+def blocking_signs(before: dict[int, str], again: dict[int, str]) -> list[str]:
+    """Compara a varredura com a conferência feita logo depois, em ritmo lento."""
+    signs = []
+    answered = [port for port in again if before[port] != SILENT]
+    lost = [port for port in answered if again[port] == SILENT]
+    if lost and len(lost) * 2 >= len(answered):
+        signs.append(
+            f"Sinal de bloqueio: {len(lost)} de {len(answered)} portas que tinham respondido pararam de responder. Um "
+            "firewall pode ter bloqueado o OpenStrike no meio, e pode haver portas abertas que não aparecem aqui."
+        )
+    silent = [port for port in again if before[port] == SILENT]
+    late = [port for port in silent if again[port] != SILENT]
+    everything_rechecked = len(silent) == sum(state == SILENT for state in before.values())
+    # Uma só pode ser perda comum de rede. E, se todas foram testadas de novo, não ficou nenhuma dúvida.
+    if len(late) > 1 and not everything_rechecked:
+        signs.append(
+            f"Sinal de bloqueio: {len(late)} de {len(silent)} portas sem resposta responderam na segunda tentativa, "
+            "mais lenta. Um firewall pode estar limitando as conexões ou a rede pode estar perdendo pacotes, e pode "
+            "haver portas abertas que não aparecem aqui."
+        )
+    return signs
 
 
 def _describe(service: Service, expected: bool | None) -> str:
@@ -303,14 +381,20 @@ async def _nmap(arguments: list[str], ip: str | None, timeout: float) -> ET.Elem
         raise NmapError("O resultado do nmap não pôde ser lido.") from exc
 
 
-def _open_ports(root: ET.Element) -> list[int]:
-    return [int(p.get("portid", 0)) for p in root.iter("port") if _state(p) == "open"]
+def _open(states: dict[int, str]) -> list[int]:
+    return sorted(port for port, state in states.items() if state == "open")
 
 
-def _answered(root: ET.Element) -> bool:
-    return any(_state(p) in ("open", "closed") for p in root.iter("port")) or any(
-        e.get("state") == "closed" for e in root.iter("extraports")
-    )
+def _states(root: ET.Element) -> dict[int, str]:
+    """Estado de cada porta. O nmap agrupa em `extraports` os estados que se repetem muito."""
+    found = {int(p.get("portid", 0)): _state(p) for p in root.iter("port")}
+    for group in root.iter("extraports"):
+        for reason in group.iter("extrareasons"):
+            for item in reason.get("ports", "").split(","):
+                first, _, last = item.partition("-")
+                if first:
+                    found |= dict.fromkeys(range(int(first), int(last or first) + 1), group.get("state", ""))
+    return {port: state if state in ("open", "closed") else SILENT for port, state in found.items()}
 
 
 def _state(port: ET.Element) -> str:
