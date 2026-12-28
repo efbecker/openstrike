@@ -8,7 +8,7 @@ Auditoria defensiva de segurança para sites e servidores autorizados. O OpenStr
 
 - Login com perfis de administrador e analista, e trilha de auditoria.
 - Alvos autorizados por um administrador. Redes internas ficam bloqueadas até serem liberadas.
-- Verificação de **Web e HTTP**: cabeçalhos, cookies, CORS, métodos, HTTPS e arquivos expostos.
+- Verificação de **Web e HTTP**: cabeçalhos, cookies, CORS, métodos, HTTPS, redirecionamento de HTTP para HTTPS e arquivos expostos.
 - Verificação de **TLS**: protocolos, cifras, certificado e falhas conhecidas, como Heartbleed e ROBOT.
 - Verificação de **portas TCP**, com o `nmap`: o que está aberto, qual serviço responde e o que não deveria estar exposto, como bancos de dados, RDP e SMB. Com a lista de portas esperadas de cada alvo, o relatório avisa quando surge uma porta nova.
 - **CVEs** ligados aos achados, com a NVD (NIST) como fonte e a CISA KEV para marcar o que já é explorado. Só aparecem quando há confiança, e como "possível" quando só a versão bate. Problemas de configuração mostram o CWE, o tipo de fraqueza.

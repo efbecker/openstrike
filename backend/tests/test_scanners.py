@@ -182,3 +182,52 @@ async def test_cookie_references_match_what_is_missing(site: Callable[..., Site]
     result = await http.scan(context(local_guard, server.port, None), quiet)
     [found] = [f for f in result.findings if f.check_id == "http.cookie_flags"]
     assert [r.label for r in found.references] == ["CWE-1004"]
+
+
+@pytest.mark.parametrize(
+    ("status", "location", "flagged", "text"),
+    [
+        (301, "https://localhost:{secure}/?sid=segredo", False, "Sim: "),
+        (302, "https://outro.example/", False, "https://outro.example/, em outro endereço"),
+        (302, "http://outro.example/", True, "redireciona para http://outro.example/"),
+        (302, "/", True, "laço de redirecionamentos, sempre em HTTP"),
+        (302, "https://localhost:{secure}/volta", True, "passa por HTTPS, mas volta para http://outro.example/"),
+        (302, "https://localhost:{secure}/laco", None, "laço"),
+        (302, "http://[", None, "endereço inválido"),
+        (200, None, True, "sem redirecionar"),
+        (503, None, None, "erro HTTP 503"),
+    ],
+)
+async def test_http_to_https_redirect(
+    site: Callable[..., Site], server_tls, local_guard, status: int, location: str | None, flagged: bool | None, text
+) -> None:
+    def respond(_: str, path: str, __: dict) -> tuple:
+        back = {"/volta": "http://outro.example/", "/laco": f"http://localhost:{plain.port}/"}.get(path)
+        return (302, [("Location", back)], b"") if back else (200, [], b"oi")
+
+    secure = site(respond, server_tls("localhost"))
+    headers = [("Location", location.format(secure=secure.port))] if location else []
+    plain = site(lambda *_: (status, headers, b""))
+    result = await http.scan(context(local_guard, plain.port, secure.port, profile="quick"), quiet)
+
+    summary = dict(result.facts)["HTTP leva para HTTPS"]
+    assert text in summary
+    assert "segredo" not in summary
+    assert ("http.redirect_missing" in result.evaluated) == (flagged is not None)
+    assert ("http.redirect_missing" in ids(result)) == bool(flagged)
+    # O resultado também aparece no achado de HSTS, e a descrição avisa quando os dois problemas se somam.
+    [hsts] = [f for f in result.findings if f.check_id == "http.hsts"]
+    assert ("HTTP leva para HTTPS", summary) in hsts.evidence
+    assert ("também não leva para HTTPS" in hsts.description) == bool(flagged)
+
+
+async def test_closed_http_port_needs_no_redirect(site: Callable[..., Site], server_tls, local_guard) -> None:
+    secure = site(lambda *_: (200, [], b"oi"), server_tls("localhost"))
+    result = await http.scan(context(local_guard, 1, secure.port, profile="quick"), quiet)
+    assert "está fechada" in dict(result.facts)["HTTP leva para HTTPS"]
+    assert "http.redirect_missing" in result.evaluated
+    assert "http.redirect_missing" not in ids(result)
+
+    result = await http.scan(context(local_guard, None, secure.port, profile="quick"), quiet)
+    assert "Sem teste" in dict(result.facts)["HTTP leva para HTTPS"]
+    assert "http.redirect_missing" not in result.evaluated

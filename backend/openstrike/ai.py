@@ -69,6 +69,9 @@ que a equipe já vê no relatório e, se houver, o status e a observação da eq
 - `cves`, em cada achado: falhas públicas ligadas a ele. Com `confirmed` verdadeiro, um teste mostrou a falha. Com \
 `confirmed` falso, só a versão informada bate, e a correção pode já estar aplicada: trate sempre como possível. \
 `exploited` quer dizer que a falha já foi usada em ataques reais, e não que este alvo foi atacado.
+- O dado "HTTP leva para HTTPS", no módulo `http`, é o resultado do teste de redirecionamento. Se começa com \
+"Sim:", "Não:" ou "Dispensado:", use o resultado e não peça para conferir isso à mão. Se começa com "Não:" e o HSTS \
+também falta, os dois achados se somam em `risk_chains`.
 - `team_feedback`: avaliações da equipe sobre achados do mesmo tipo. `false_positive` e `wrong_fix` mostram onde \
 análises anteriores erraram. Use para acertar mais, por exemplo usando o servidor web que a equipe usa.
 

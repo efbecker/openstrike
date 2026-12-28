@@ -35,6 +35,7 @@ class Walk:
     responses: list[Response]
     left_scope: str | None = None  # destino que não foi seguido
     broken: str | None = None
+    pending: str | None = None  # último destino válido, quando não foi possível ou permitido abri-lo
 
     @property
     def last(self) -> Response:
@@ -44,14 +45,15 @@ class Walk:
 async def _walk(client: GuardedClient, ctx: ScanContext, url: str) -> Walk:
     walk = Walk([await client.request("GET", url, {"Origin": _PROBE_ORIGIN})])
     while walk.last.is_redirect:
-        destination = urljoin(walk.last.url, walk.last.get("location") or "")
         try:
+            destination = urljoin(walk.last.url, walk.last.get("location") or "")
             parts = urlsplit(destination)
             host = normalize_host(parts.hostname or "")
             _ = parts.port
         except (ValueError, InvalidAddress):
             walk.broken = "O site redireciona para um endereço inválido."
             break
+        walk.pending = destination
         if parts.scheme not in ("http", "https") or not ctx.allows(host):
             walk.left_scope = f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}"
             break
@@ -65,7 +67,53 @@ async def _walk(client: GuardedClient, ctx: ScanContext, url: str) -> Walk:
         except (Unreachable, Blocked) as exc:
             walk.broken = str(exc)
             break
+        walk.pending = None
     return walk
+
+
+@dataclass(frozen=True)
+class HttpsRedirect:
+    """O que acontece com quem acessa o site por HTTP, na porta 80 ou na que foi cadastrada."""
+
+    ok: bool | None  # nulo: não deu para concluir
+    summary: str
+
+
+def _bare(url: str) -> str:
+    """O endereço sem usuário nem parâmetros, que podem ter dados de sessão."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path}"[:300]
+
+
+def _https_redirect(ctx: ScanContext, plain: Walk | None, error: Unreachable | Blocked | None) -> HttpsRedirect:
+    if ctx.http_port is None:
+        return HttpsRedirect(None, f"Sem teste: o alvo foi cadastrado só com a porta {ctx.https_port}")
+    port = f"porta {ctx.http_port}"
+    if plain is None:
+        if isinstance(error, Unreachable) and error.refused:
+            return HttpsRedirect(True, f"Dispensado: a {port} está fechada")
+        return HttpsRedirect(None, f"Sem conclusão: a {port} não respondeu como esperado")
+
+    first = plain.responses[0]
+    if not first.is_redirect:
+        if first.status >= 500:
+            return HttpsRedirect(None, f"Sem conclusão: a {port} respondeu com erro HTTP {first.status}")
+        return HttpsRedirect(False, f"Não: a {port} responde HTTP {first.status}, sem redirecionar")
+
+    if plain.last.is_redirect and plain.pending is None:
+        return HttpsRedirect(None, f"Sem conclusão: a {port} redireciona para um endereço inválido")
+    steps = [r.url for r in plain.responses[1:]] + ([plain.pending] if plain.pending else [])
+    used_https = any(s.startswith("https:") for s in steps)
+    if len(plain.responses) > _MAX_REDIRECTS and plain.last.is_redirect and not plain.left_scope:
+        if used_https:
+            return HttpsRedirect(None, f"Sem conclusão: a {port} entra em um laço de redirecionamentos")
+        return HttpsRedirect(False, f"Não: a {port} entra em um laço de redirecionamentos, sempre em HTTP")
+    end = _bare(steps[-1])
+    if not end.startswith("https:"):
+        how = "passa por HTTPS, mas volta para" if used_https else "redireciona para"
+        return HttpsRedirect(False, f"Não: a {port} {how} {end}")
+    other = "" if urlsplit(end).hostname == ctx.host else ", em outro endereço"
+    return HttpsRedirect(True, f"Sim: a {port} responde HTTP {first.status} e leva para {end}{other}")
 
 
 async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
@@ -82,11 +130,13 @@ async def scan(ctx: ScanContext, progress: Progress) -> ModuleResult:
             errors = dict.fromkeys(str(e) for e in (secure_error, plain_error) if e)
             return ModuleResult("http", "skipped" if ctx.web_optional else "failed", list(errors))
 
-        _check_https(ctx, result, plain, plain_error, secure, secure_error)
+        _check_https(ctx, result, plain, secure, secure_error)
+        redirect = _https_redirect(ctx, plain, plain_error)
         await progress(0.25, "Lendo cabeçalhos e cookies")
         _describe(result, main)
         if secure:
-            _check_hsts(result, secure.responses[0])
+            _check_redirect(result, redirect, plain)
+            _check_hsts(result, secure.responses[0], redirect)
         elif secure_error and not secure_error.refused:
             result.partial(str(secure_error))
         _check_page(result, main)
@@ -135,7 +185,6 @@ def _check_https(
     ctx: ScanContext,
     result: ModuleResult,
     plain: Walk | None,
-    plain_error: Exception | None,
     secure: Walk | None,
     secure_error: Unreachable | Blocked | None,
 ) -> None:
@@ -155,37 +204,46 @@ def _check_https(
             ),
         )
 
-    if not secure or ctx.http_port is None:
+
+def _check_redirect(result: ModuleResult, redirect: HttpsRedirect, plain: Walk | None) -> None:
+    result.facts.append(("HTTP leva para HTTPS", redirect.summary))
+    if redirect.ok is None:
         return
-    if plain:
+    found = None
+    if not redirect.ok and plain:
         first = plain.responses[0]
-        reached_https = any(r.is_https for r in plain.responses) or (plain.left_scope or "").startswith("https:")
-        result.check(
+        found = Detected(
             "http.redirect_missing",
-            None
-            if reached_https
-            else Detected(
-                "http.redirect_missing",
-                "medium",
-                "O endereço HTTP responde diretamente, sem levar o usuário para HTTPS.",
-                [("Endereço", first.url), ("Resposta", f"HTTP {first.status}")],
-            ),
+            "medium",
+            "Quem acessa o endereço por HTTP não termina em uma conexão HTTPS.",
+            [("Endereço", first.url), ("Resposta", f"HTTP {first.status}"), ("HTTP leva para HTTPS", redirect.summary)],
         )
-    elif isinstance(plain_error, Unreachable) and plain_error.refused:
-        result.check("http.redirect_missing")  # porta HTTP fechada também é seguro
+    result.check("http.redirect_missing", found)
 
 
-def _check_hsts(result: ModuleResult, response: Response) -> None:
+def _check_hsts(result: ModuleResult, response: Response, redirect: HttpsRedirect) -> None:
     if is_ip(urlsplit(response.url).hostname or ""):
         return  # navegadores ignoram HSTS em endereços IP
     value = response.get("strict-transport-security")
+    evidence = [
+        ("Endereço", response.url),
+        ("Strict-Transport-Security", value or "ausente"),
+        ("HTTP leva para HTTPS", redirect.summary),
+    ]
+    # Os dois problemas se somam: sem HSTS nem redirecionamento, nada tira o usuário do HTTP.
+    exposed = (
+        " Como o acesso por HTTP também não leva para HTTPS, quem digita o endereço sem https:// pode ter toda a "
+        "navegação interceptada, e não só o primeiro acesso."
+        if redirect.ok is False
+        else ""
+    )
     found = None
     if value is None:
         found = Detected(
             "http.hsts",
             "medium",
-            "O site não envia o cabeçalho Strict-Transport-Security.",
-            [("Endereço", response.url), ("Strict-Transport-Security", "ausente")],
+            f"O site não envia o cabeçalho Strict-Transport-Security.{exposed}",
+            evidence,
             title="HSTS ausente",
         )
     else:
@@ -195,8 +253,8 @@ def _check_hsts(result: ModuleResult, response: Response) -> None:
             found = Detected(
                 "http.hsts",
                 "low",
-                f"O HSTS vale por {seconds // 86_400} dias. O recomendado é pelo menos 180.",
-                [("Endereço", response.url), ("Strict-Transport-Security", value)],
+                f"O HSTS vale por {seconds // 86_400} dias. O recomendado é pelo menos 180.{exposed}",
+                evidence,
                 title="HSTS com prazo curto",
             )
     result.check("http.hsts", found)
